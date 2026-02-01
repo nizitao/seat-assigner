@@ -1,28 +1,26 @@
-def flip(s):
-    # 将 M 变为 O，O 变为 M
+def f(s):
     return ''.join('O' if c == 'M' else 'M' for c in s)
 
 t, k = map(int, input().split())
-results = []
+res = []
 for _ in range(t):
     n = int(input())
     s = input().strip()
     if k == 0:
-        results.append("YES")
+        res.append("YES")
     else:
-        # 构造按键序列
         cur = s
-        keystrokes = []
+        keys = []
         while len(cur) > 0:
             if cur[-1] == 'M':
-                keystrokes.append('M')
+                keys.append('M')
                 cur = cur[:-1]
             else:
-                keystrokes.append('O')
-                cur = flip(cur[:-1])
-        keystrokes.reverse()
-        results.append("YES")
-        results.append(''.join(keystrokes))
+                keys.append('O')
+                cur = f(cur[:-1])
+        keys.reverse()
+        res.append("YES")
+        res.append(''.join(keys))
 
-print('\n'.join(results))
+print('\n'.join(res))
 
