@@ -4,53 +4,113 @@ QWidget {
 }
 
 QLabel#titleLabel {
-    font-size: 22px;
+    font-size: 24px;
     font-weight: bold;
     color: white;
-    padding: 14px;
-    border-radius: 12px;
+    padding: 16px;
+    border-radius: 8px;
     background: qlineargradient(
         x1:0, y1:0, x2:1, y2:0,
         stop:0 #4a6ee0,
         stop:1 #6a8ef0
     );
+    margin-bottom: 10px;
 }
 
+/* GroupBox 样式 */
+QGroupBox {
+    font-weight: bold;
+    border: 1px solid #dcdfe6;
+    border-radius: 8px;
+    margin-top: 10px;
+    background-color: white;
+}
+QGroupBox::title {
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    padding: 0 10px;
+    color: #555;
+    background-color: transparent;
+}
+
+/* 按钮通用样式 */
 QPushButton {
     background-color: #4a6ee0;
     color: white;
-    border-radius: 8px;
-    padding: 8px 14px;
+    border-radius: 6px;
+    padding: 8px 16px;
+    font-size: 14px;
+    border: none;
+}
+QPushButton:hover {
+    background-color: #3b5bdb;
+}
+QPushButton:pressed {
+    background-color: #2a4bce;
 }
 
 QPushButton#fileButton {
     background-color: #27ae60;
 }
+QPushButton#fileButton:hover {
+    background-color: #219150;
+}
 
 QPushButton#generateButton {
     background-color: #e74c3c;
+    font-weight: bold;
+    font-size: 15px;
+}
+QPushButton#generateButton:hover {
+    background-color: #c0392b;
 }
 
 QLabel#fileLabel {
+    color: #606266;
+    font-size: 13px;
+    padding-left: 10px;
+}
+
+/* 左侧学生列表 */
+QListWidget {
+    border: 1px solid #e1e5eb;
+    border-radius: 6px;
+    outline: none;
+    background-color: #ffffff;
+    padding: 5px;
+}
+QListWidget::item {
+    padding: 8px;
+    border-bottom: 1px solid #f0f2f5;
+    color: #333;
+}
+QListWidget::item:hover {
+    background-color: #f5f7fa;
+}
+QListWidget::item:selected {
+    background-color: #e8f4fd;
+    color: #4a6ee0;
+}
+/* 复选框样式微调 */
+QListWidget::indicator {
+    width: 16px;
+    height: 16px;
+}
+
+/* 右侧表格 */
+QTableWidget {
+    border: 1px solid #e1e5eb;
+    border-radius: 6px;
+    gridline-color: #f0f2f5;
+    background-color: white;
+    selection-background-color: #dbeafe;
+    selection-color: #333;
+}
+QHeaderView::section {
     background-color: #f8f9fa;
-    border: 1px dashed #dee2e6;
     padding: 6px;
-}
-
-QTextEdit {
-    border: 2px solid #e1e5eb;
-    border-radius: 8px;
-}
-
-/* forbidden 按钮 */
-QPushButton[class="forbidden"] {
-    background-color: #4a6ee0;
-    color: white;
-    border-radius: 14px;
-    padding: 6px 14px;
-    font-size: 11px;
-}
-
-QPushButton[class="forbidden"]:checked {
-    background-color: #27ae60;
+    border: none;
+    border-bottom: 1px solid #e1e5eb;
+    color: #606266;
+    font-weight: bold;
 }
