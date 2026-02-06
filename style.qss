@@ -1,0 +1,56 @@
+QWidget {
+    background-color: #f5f7fa;
+    font-family: "Microsoft YaHei";
+}
+
+QLabel#titleLabel {
+    font-size: 22px;
+    font-weight: bold;
+    color: white;
+    padding: 14px;
+    border-radius: 12px;
+    background: qlineargradient(
+        x1:0, y1:0, x2:1, y2:0,
+        stop:0 #4a6ee0,
+        stop:1 #6a8ef0
+    );
+}
+
+QPushButton {
+    background-color: #4a6ee0;
+    color: white;
+    border-radius: 8px;
+    padding: 8px 14px;
+}
+
+QPushButton#fileButton {
+    background-color: #27ae60;
+}
+
+QPushButton#generateButton {
+    background-color: #e74c3c;
+}
+
+QLabel#fileLabel {
+    background-color: #f8f9fa;
+    border: 1px dashed #dee2e6;
+    padding: 6px;
+}
+
+QTextEdit {
+    border: 2px solid #e1e5eb;
+    border-radius: 8px;
+}
+
+/* forbidden 按钮 */
+QPushButton[class="forbidden"] {
+    background-color: #4a6ee0;
+    color: white;
+    border-radius: 14px;
+    padding: 6px 14px;
+    font-size: 11px;
+}
+
+QPushButton[class="forbidden"]:checked {
+    background-color: #27ae60;
+}
