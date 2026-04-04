@@ -1,6 +1,7 @@
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QPushButton, QLabel,
-    QTableWidget, QHBoxLayout, QListWidget, QGroupBox, QSplitter
+    QTableWidget, QHBoxLayout, QListWidget, QGroupBox, QSplitter,
+    QComboBox, QProgressBar
 )
 from PyQt5.QtCore import Qt
 
@@ -9,7 +10,7 @@ class SeatAssignerUI(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("课堂座位分配系统")
-        self.resize(1000, 750)  # 稍微加宽一点以容纳分栏
+        self.resize(1000, 750)
         self._setup_ui()
 
     def _setup_ui(self):
@@ -25,7 +26,7 @@ class SeatAssignerUI(QWidget):
         main_layout.addWidget(self.title_label)
         self.title_label.setFixedHeight(80)
 
-        # 2. 顶部控制区（文件选择 + 生成按钮）
+        # 2. 顶部控制区（文件选择 + 算法选择 + 生成按钮）
         control_layout = QHBoxLayout()
 
         self.file_btn = QPushButton("选择学生名单 Excel")
@@ -37,7 +38,21 @@ class SeatAssignerUI(QWidget):
         self.file_label.setObjectName("fileLabel")
         control_layout.addWidget(self.file_label)
 
-        control_layout.addStretch()  # 弹簧，把生成按钮推到右边
+        # 算法选择
+        algo_label = QLabel("优化算法:")
+        algo_label.setObjectName("algoLabel")
+        control_layout.addWidget(algo_label)
+
+        self.algorithm_combo = QComboBox()
+        self.algorithm_combo.setObjectName("algorithmCombo")
+        self.algorithm_combo.addItems([
+            "GA 遗传算法",
+            "SA 模拟退火"
+        ])
+        self.algorithm_combo.setFixedWidth(150)
+        control_layout.addWidget(self.algorithm_combo)
+
+        control_layout.addStretch()
 
         self.generate_btn = QPushButton("生成座位表")
         self.generate_btn.setObjectName("generateButton")
@@ -46,14 +61,20 @@ class SeatAssignerUI(QWidget):
 
         main_layout.addLayout(control_layout)
 
-        # 3. 核心内容区（左右分栏）
-        # 使用 GroupBox 增加视觉层次感
+        # 3. 进度条
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setObjectName("progressBar")
+        self.progress_bar.setVisible(False)
+        self.progress_bar.setMaximumHeight(20)
+        main_layout.addWidget(self.progress_bar)
+
+        # 4. 核心内容区（左右分栏）
         content_layout = QHBoxLayout()
 
         # --- 左侧：学生名单/不可毗邻设置 ---
         self.left_group = QGroupBox("学生名单 (勾选设置不可毗邻)")
         left_layout = QVBoxLayout(self.left_group)
-        left_layout.setContentsMargins(5, 15, 5, 5)  # 调整边距适应GroupTitle
+        left_layout.setContentsMargins(5, 15, 5, 5)
 
         self.student_list = QListWidget()
         self.student_list.setObjectName("studentList")
@@ -76,3 +97,15 @@ class SeatAssignerUI(QWidget):
         splitter.setStretchFactor(1, 3)
 
         main_layout.addWidget(splitter)
+
+        # 5. 底部水印区
+        footer_layout = QHBoxLayout()
+
+        self.watermark_label = QLabel("© 2026 课堂座位分配系统 | Powered by Nzt")
+        self.watermark_label.setObjectName("watermarkLabel")
+        self.watermark_label.setMaximumHeight(20)
+
+        footer_layout.addWidget(self.watermark_label)
+        footer_layout.setContentsMargins(0, 0, 10, 0)
+
+        main_layout.addLayout(footer_layout)

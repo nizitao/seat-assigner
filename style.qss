@@ -114,3 +114,8 @@ QHeaderView::section {
     color: #606266;
     font-weight: bold;
 }
+QLabel#watermarkLabel {
+    color: #909399;
+    font-size: 11px;
+    margin-top: 5px;
+}
