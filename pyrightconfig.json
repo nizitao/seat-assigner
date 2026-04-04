@@ -1,0 +1,8 @@
+{
+    "typeCheckingMode": "strict",
+    "reportUnknownMemberType": false,
+    "reportUnknownVariableType": false,
+    "reportUnknownArgumentType": false,
+    "reportAny": false,
+    "reportAttributeAccessIssue": false
+}

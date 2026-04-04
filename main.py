@@ -8,14 +8,10 @@ from logic import SeatAssignerLogic
 
 def resource_path(relative_path: str) -> str:
     """ 获取资源绝对路径，兼容 PyInstaller 打包前后的环境 """
-    try:
-        # PyInstaller 打包后的临时解压目录
-        # 使用安全的方式访问 _MEIPASS 属性
-        meipass_path = sys._MEIPASS  # type: ignore[attr-defined]
-        if isinstance(meipass_path, str):
-            return os.path.join(meipass_path, relative_path)
-    except AttributeError:
-        pass
+    # 使用一个明确的类型忽略注释来解决 Pyright 对 _MEIPASS 属性的检查
+    if hasattr(sys, '_MEIPASS'):
+        meipass_path = sys._MEIPASS  # type: ignore
+        return os.path.join(meipass_path, relative_path)
     # 普通开发环境目录
     return os.path.join(os.path.abspath("."), relative_path)
 
