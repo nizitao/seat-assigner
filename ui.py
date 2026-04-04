@@ -1,7 +1,7 @@
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QPushButton, QLabel,
     QTableWidget, QHBoxLayout, QListWidget, QGroupBox, QSplitter,
-    QComboBox, QProgressBar
+    QComboBox, QProgressBar, QSpinBox, QFrame
 )
 from PyQt5.QtCore import Qt
 
@@ -26,7 +26,7 @@ class SeatAssignerUI(QWidget):
         main_layout.addWidget(self.title_label)
         self.title_label.setFixedHeight(80)
 
-        # 2. 顶部控制区（文件选择 + 算法选择 + 生成按钮）
+        # 2. 顶部控制区（文件选择 + 算法选择 + 行数列数调节 + 生成按钮）
         control_layout = QHBoxLayout()
 
         self.file_btn = QPushButton("选择学生名单 Excel")
@@ -52,6 +52,39 @@ class SeatAssignerUI(QWidget):
         self.algorithm_combo.setFixedWidth(150)
         control_layout.addWidget(self.algorithm_combo)
 
+        # 行数列数调节
+        # 添加分隔线
+        separator = QFrame()
+        separator.setFrameShape(QFrame.VLine)
+        separator.setFrameShadow(QFrame.Sunken)
+        separator.setObjectName("separator")
+        separator.setMaximumHeight(25)
+        control_layout.addWidget(separator)
+
+        rows_label = QLabel("行数:")
+        rows_label.setObjectName("rowsLabel")
+        control_layout.addWidget(rows_label)
+
+        self.rows_spinbox = QSpinBox()
+        self.rows_spinbox.setObjectName("rowsSpinbox")
+        self.rows_spinbox.setFixedWidth(60)
+        self.rows_spinbox.setMinimum(1)
+        self.rows_spinbox.setMaximum(20)
+        self.rows_spinbox.setValue(5)
+        control_layout.addWidget(self.rows_spinbox)
+
+        cols_label = QLabel("列数:")
+        cols_label.setObjectName("colsLabel")
+        control_layout.addWidget(cols_label)
+
+        self.cols_spinbox = QSpinBox()
+        self.cols_spinbox.setObjectName("colsSpinbox")
+        self.cols_spinbox.setFixedWidth(60)
+        self.cols_spinbox.setMinimum(1)
+        self.cols_spinbox.setMaximum(20)
+        self.cols_spinbox.setValue(8)
+        control_layout.addWidget(self.cols_spinbox)
+
         control_layout.addStretch()
 
         self.generate_btn = QPushButton("生成座位表")
@@ -68,8 +101,26 @@ class SeatAssignerUI(QWidget):
         self.progress_bar.setMaximumHeight(20)
         main_layout.addWidget(self.progress_bar)
 
-        # 4. 核心内容区（左右分栏）
-        content_layout = QHBoxLayout()
+        # 4. 底部控制区（主题切换 + 保存按钮）
+        bottom_control_layout = QHBoxLayout()
+        
+        self.theme_btn = QPushButton("🌙 深色模式")
+        self.theme_btn.setObjectName("themeButton")
+        self.theme_btn.setFixedWidth(120)
+        self.theme_btn.setCheckable(True)  # 设置为可切换按钮
+        bottom_control_layout.addWidget(self.theme_btn)
+
+        bottom_control_layout.addStretch()
+
+        self.save_btn = QPushButton("💾 保存座位表")
+        self.save_btn.setObjectName("saveButton")
+        self.save_btn.setFixedWidth(150)
+        bottom_control_layout.addWidget(self.save_btn)
+
+        main_layout.addLayout(bottom_control_layout)
+
+        # 5. 核心内容区（左右分栏）
+        # content_layout = QHBoxLayout()  # 这个变量已不再需要
 
         # --- 左侧：学生名单/不可毗邻设置 ---
         self.left_group = QGroupBox("学生名单 (勾选设置不可毗邻)")
@@ -98,7 +149,7 @@ class SeatAssignerUI(QWidget):
 
         main_layout.addWidget(splitter)
 
-        # 5. 底部水印区
+        # 6. 底部水印区
         footer_layout = QHBoxLayout()
 
         self.watermark_label = QLabel("© 2026 课堂座位分配系统 | Powered by Nzt")

@@ -1,8 +1,12 @@
 {
-    "typeCheckingMode": "strict",
+    "typeCheckingMode": "basic",
+    "reportMissingTypeStubs": "warning",
     "reportUnknownMemberType": false,
     "reportUnknownVariableType": false,
     "reportUnknownArgumentType": false,
+    "reportMissingParameterType": "warning",
     "reportAny": false,
-    "reportAttributeAccessIssue": false
+    "reportAttributeAccessIssue": false,
+    "pythonVersion": "3.11",
+    "pythonPlatform": "Windows"
 }

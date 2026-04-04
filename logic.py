@@ -2,6 +2,8 @@ import random
 import pandas as pd
 import math
 import numpy as np
+import os
+from typing import List, Tuple, Any, Optional, Callable
 from PyQt5.QtWidgets import (
     QFileDialog, QMessageBox, QTableWidgetItem, QListWidgetItem
 )
@@ -13,27 +15,55 @@ from PyQt5.QtGui import QColor
 class OptimizationAlgorithm:
     """优化算法基类"""
     
-    def __init__(self, students, forbidden_pairs, rows, cols):
+    def __init__(self, students: List[str], forbidden_pairs: List[Tuple[str, str]], rows: int, cols: int):
         self.students = students
         self.forbidden_pairs = forbidden_pairs
         self.rows = rows
         self.cols = cols
         self.total_seats = rows * cols
         
-    def get_neighbors(self, solution):
-        """生成邻域解"""
+    def get_neighbors(self, solution: List[str]) -> List[List[str]]:
+        """生成邻域解（抽象方法，应由子类实现）
+        
+        Args:
+            solution: 当前解，座位安排的列表
+            
+        Returns:
+            List[List[str]]: 邻域解列表
+        """
         raise NotImplementedError
     
-    def fitness(self, solution):
-        """计算适应度/目标值"""
+    def fitness(self, solution: List[str]) -> float:
+        """计算适应度/目标值（抽象方法，应由子类实现）
+        
+        Args:
+            solution: 当前解，座位安排的列表
+            
+        Returns:
+            float: 适应度值（遗传算法中越高越好，模拟退火中越低越好）
+        """
         raise NotImplementedError
     
-    def solve(self):
-        """执行算法"""
+    def solve(self, progress_callback: Optional[Callable[[float], None]] = None) -> List[str]:
+        """执行算法（抽象方法，应由子类实现）
+        
+        Args:
+            progress_callback: 可选的进度回调函数
+            
+        Returns:
+            List[str]: 优化后的座位安排
+        """
         raise NotImplementedError
     
-    def _get_adjacent_seats(self, idx):
-        """获取相邻座位"""
+    def _get_adjacent_seats(self, idx: int) -> List[int]:
+        """获取相邻座位索引
+        
+        Args:
+            idx: 当前座位索引
+            
+        Returns:
+            List[int]: 相邻座位索引列表
+        """
         row, col = idx // self.cols, idx % self.cols
         adjacent = []
         # 左右相邻
@@ -53,8 +83,8 @@ class OptimizationAlgorithm:
 class GeneticAlgorithm(OptimizationAlgorithm):
     """遗传算法实现"""
     
-    def __init__(self, students, forbidden_pairs, rows, cols, 
-                 pop_size=100, generations=200, mutation_rate=0.1, elite_count=2):
+    def __init__(self, students: List[str], forbidden_pairs: List[Tuple[str, str]], rows: int, cols: int, 
+                 pop_size: int = 100, generations: int = 200, mutation_rate: float = 0.1, elite_count: int = 2):
         super().__init__(students, forbidden_pairs, rows, cols)
         self.pop_size = pop_size
         self.generations = generations
@@ -219,9 +249,9 @@ class GeneticAlgorithm(OptimizationAlgorithm):
 class SimulatedAnnealing(OptimizationAlgorithm):
     """模拟退火算法实现"""
     
-    def __init__(self, students, forbidden_pairs, rows, cols,
-                 initial_temp=1000, final_temp=1, cooling_rate=0.995,
-                 iterations_per_temp=100):
+    def __init__(self, students: List[str], forbidden_pairs: List[Tuple[str, str]], rows: int, cols: int,
+                 initial_temp: float = 1000, final_temp: float = 1, cooling_rate: float = 0.995,
+                 iterations_per_temp: int = 100):
         super().__init__(students, forbidden_pairs, rows, cols)
         self.initial_temp = initial_temp
         self.final_temp = final_temp
@@ -339,7 +369,7 @@ class OptimizationThread(QThread):
     finished = pyqtSignal(list)
     error = pyqtSignal(str)
     
-    def __init__(self, algorithm_type, students, forbidden_pairs, rows, cols):
+    def __init__(self, algorithm_type: str, students: List[str], forbidden_pairs: List[Tuple[str, str]], rows: int, cols: int):
         super().__init__()
         self.algorithm_type = algorithm_type
         self.students = students
@@ -364,16 +394,39 @@ class OptimizationThread(QThread):
 
 # ==================== 座位分配逻辑 ====================
 class SeatAssignerLogic:
-    def __init__(self, ui):
+    def __init__(self, ui: Any):
         self.ui = ui
         self.file_path = None
         self.forbidden_selected = set()
         self.students = []
         self.optimization_thread = None
+        self.current_matrix = None  # 存储当前座位矩阵
+        self.current_rows = 0
+        self.current_cols = 0
 
         self.ui.file_btn.clicked.connect(self.load_file)
         self.ui.generate_btn.clicked.connect(self.generate_seats)
         self.ui.student_list.itemChanged.connect(self._on_list_item_changed)
+        self.ui.theme_btn.toggled.connect(self.toggle_theme)
+        self.ui.save_btn.clicked.connect(self.save_seats)
+
+    def toggle_theme(self, dark_mode: bool):
+        """切换深色/浅色主题"""
+        if dark_mode:
+            # 切换到深色主题
+            self.ui.theme_btn.setText("☀️ 浅色模式")
+            style_path = os.path.join(os.path.dirname(__file__), "style_dark.qss")
+        else:
+            # 切换到浅色主题
+            self.ui.theme_btn.setText("🌙 深色模式")
+            style_path = os.path.join(os.path.dirname(__file__), "style.qss")
+        
+        try:
+            with open(style_path, encoding="utf-8") as f:
+                self.ui.styleSheetObj = f.read()
+                self.ui.setStyleSheet(self.ui.styleSheetObj)
+        except Exception as e:
+            QMessageBox.warning(self.ui, "警告", f"加载主题失败: {str(e)}")
 
     def load_file(self):
         path, _ = QFileDialog.getOpenFileName(self.ui, "选择 Excel 文件", "", "Excel (*.xlsx *.xls)")
@@ -397,7 +450,7 @@ class SeatAssignerLogic:
         except Exception as e:
             QMessageBox.warning(self.ui, "读取错误", f"错误: {str(e)}")
 
-    def _on_list_item_changed(self, item):
+    def _on_list_item_changed(self, item: QListWidgetItem):
         if item.checkState() == Qt.Checked:
             self.forbidden_selected.add(item.text())
             item.setBackground(QColor("#fee2e2"))
@@ -416,19 +469,25 @@ class SeatAssignerLogic:
             self.students = df[col_name].dropna().tolist()
 
             total_students = len(self.students)
-            group_count = 4
-            per_row_capacity = group_count * 2
+            
+            # 从UI的spinbox获取行数和列数
+            rows = self.ui.rows_spinbox.value()
+            cols = self.ui.cols_spinbox.value()
+            
+            # 检查座位数是否足够
+            total_seats = rows * cols
+            if total_students > total_seats:
+                QMessageBox.warning(self.ui, "警告", 
+                    f"学生人数 ({total_students}) 超过座位数 ({total_seats})！\n"
+                    f"请增加行数或列数，或减少学生人数。")
+                return
 
-            # 计算座位矩阵尺寸
-            rows = math.ceil(total_students / per_row_capacity)
-            cols = per_row_capacity
-
-            # 构建禁止配对集合
-            forbidden_pairs = set()
+            # 构建禁止配对列表
             forbidden_list = list(self.forbidden_selected)
+            forbidden_pairs_list: List[Tuple[str, str]] = []
             for i in range(len(forbidden_list)):
                 for j in range(i + 1, len(forbidden_list)):
-                    forbidden_pairs.add(frozenset([forbidden_list[i], forbidden_list[j]]))
+                    forbidden_pairs_list.append((forbidden_list[i], forbidden_list[j]))
 
             # 获取选中的算法
             algorithm = self.ui.algorithm_combo.currentText().split()[0]
@@ -440,7 +499,7 @@ class SeatAssignerLogic:
 
             # 创建并启动优化线程
             self.optimization_thread = OptimizationThread(
-                algorithm, self.students.copy(), forbidden_pairs, rows, cols
+                algorithm, self.students.copy(), forbidden_pairs_list, rows, cols
             )
             self.optimization_thread.progress.connect(self._on_progress)
             self.optimization_thread.finished.connect(lambda result: self._on_optimization_finished(result, rows, cols))
@@ -451,10 +510,10 @@ class SeatAssignerLogic:
             QMessageBox.critical(self.ui, "错误", f"生成失败: {str(e)}")
             self.ui.generate_btn.setEnabled(True)
 
-    def _on_progress(self, value):
+    def _on_progress(self, value: float):
         self.ui.progress_bar.setValue(int(value))
 
-    def _on_optimization_finished(self, result, rows, cols):
+    def _on_optimization_finished(self, result: List[str], rows: int, cols: int):
         """优化完成，构建座位矩阵"""
         self.ui.progress_bar.setVisible(False)
         self.ui.generate_btn.setEnabled(True)
@@ -464,6 +523,11 @@ class SeatAssignerLogic:
         for r in range(rows):
             row_data = result[r * cols: (r + 1) * cols]
             matrix.append(row_data)
+
+        # 保存当前座位矩阵
+        self.current_matrix = matrix
+        self.current_rows = rows
+        self.current_cols = cols
 
         group_count = 4
         self._fill_table(matrix, group_count)
@@ -492,10 +556,48 @@ class SeatAssignerLogic:
                 f"座位表已生成！（{self.ui.algorithm_combo.currentText()}）\n"
                 f"注意：有 {penalty} 对禁止毗邻的学生可能仍相邻，算法已尽量优化。")
 
-    def _on_optimization_error(self, error_msg):
+    def _on_optimization_error(self, error_msg: str):
         self.ui.progress_bar.setVisible(False)
         self.ui.generate_btn.setEnabled(True)
         QMessageBox.critical(self.ui, "错误", f"优化失败: {error_msg}")
+
+    def save_seats(self):
+        """保存座位表到Excel文件"""
+        if not self.current_matrix:
+            QMessageBox.warning(self.ui, "警告", "请先生成座位表！")
+            return
+        
+        # 获取文件名
+        file_name, _ = QFileDialog.getSaveFileName(
+            self.ui, "保存座位表", "seat_assignment.xlsx", "Excel文件 (*.xlsx)"
+        )
+        
+        if not file_name:
+            return
+        
+        try:
+            # 生成Excel数据
+            data = {}
+            rows, cols = len(self.current_matrix), len(self.current_matrix[0])
+            
+            # 按列保存（而不是按分组）
+            for c in range(cols):
+                column_name = f"列{c+1}"
+                column_data = []
+                for r in range(rows):
+                    val = self.current_matrix[r][c]
+                    # 将None转换为"空位"
+                    column_data.append("空位" if val is None else str(val))
+                data[column_name] = column_data
+            
+            # 保存为Excel
+            df = pd.DataFrame(data)
+            df.to_excel(file_name, index=False)
+            
+            QMessageBox.information(self.ui, "成功", f"座位表已保存到:\n{file_name}")
+            
+        except Exception as e:
+            QMessageBox.critical(self.ui, "错误", f"保存失败: {str(e)}")
 
     def _fill_table(self, matrix, group_count):
         table = self.ui.table
@@ -508,25 +610,59 @@ class SeatAssignerLogic:
         table.setHorizontalHeaderLabels(headers)
 
         colors = ['#e8f4fd', '#fde8e8', '#e8f8e8', '#f8f2e8']
+        light_colors = ['#bee3f8', '#fed7d7', '#c6f6d5', '#fed7d7']  # 浅色主题中的亮背景色
+        
         for r in range(rows):
             for c in range(cols):
                 val = matrix[r][c]
-                item = QTableWidgetItem(str(val))
+                # 将None转换为"空位"
+                display_val = "空位" if val is None else str(val)
+                item = QTableWidgetItem(display_val)
                 item.setTextAlignment(Qt.AlignCenter)
-                if val in self.forbidden_selected:
+                
+                # 为深色主题添加CSS属性以便特殊样式生效
+                if val is not None and val in self.forbidden_selected:
+                    # 同时设置传统样式和CSS属性
                     item.setForeground(QColor("#c0392b"))
                     font = item.font()
                     font.setBold(True)
                     item.setFont(font)
-                elif val == "空位":
+                    item.setData(Qt.UserRole, "banned")  # 用于CSS选择器
+                elif display_val == "空位":
                     item.setForeground(QColor("#95a5a6"))
-                item.setBackground(QColor(colors[(c // 2) % 4]))
+                    item.setData(Qt.UserRole, "empty")  # 用于CSS选择器
+                
+                # 根据当前主题设置合适的背景色
+                try:
+                    # 检查当前是否是深色主题（通过按钮文本判断）
+                    if hasattr(self.ui, 'theme_btn') and self.ui.theme_btn.text() == "☀️ 浅色模式":
+                        # 深色模式：使用更柔和的背景色
+                        bg_color_index = (c // 2) % 4
+                        item.setBackground(QColor(light_colors[bg_color_index]))
+                    else:
+                        # 浅色模式：使用亮的背景色
+                        bg_color_index = (c // 2) % 4
+                        item.setBackground(QColor(colors[bg_color_index]))
+                except:
+                    # 如果出错，使用默认背景色
+                    bg_color_index = (c // 2) % 4
+                    item.setBackground(QColor(colors[bg_color_index]))
+                
                 table.setItem(r, c, item)
         table.resizeColumnsToContents()
 
     def _export_excel(self, matrix, group_count):
         data = {}
+        rows = len(matrix)
         for i in range(group_count):
-            data[f"第{i+1}组-左"] = [matrix[r][i*2] for r in range(len(matrix))]
-            data[f"第{i+1}组-右"] = [matrix[r][i*2+1] for r in range(len(matrix))]
+            left_col = []
+            right_col = []
+            for r in range(rows):
+                # 将None转换为"空位"
+                left_val = matrix[r][i*2]
+                right_val = matrix[r][i*2+1]
+                left_col.append("空位" if left_val is None else str(left_val))
+                right_col.append("空位" if right_val is None else str(right_val))
+            data[f"第{i+1}组-左"] = left_col
+            data[f"第{i+1}组-右"] = right_col
         pd.DataFrame(data).to_excel("seat_groups.xlsx", index=False)

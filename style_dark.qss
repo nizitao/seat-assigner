@@ -1,0 +1,232 @@
+/* 优化后的深色主题样式表 */
+QWidget {
+    background-color: #2d3748;
+    font-family: "Microsoft YaHei";
+    color: #f1f5f9;  /* 更亮的默认文字颜色 */
+}
+
+QLabel#titleLabel {
+    font-size: 24px;
+    font-weight: bold;
+    color: white;
+    padding: 16px;
+    border-radius: 8px;
+    background: qlineargradient(
+        x1:0, y1:0, x2:1, y2:0,
+        stop:0 #4c51bf,
+        stop:1 #667eea
+    );
+    margin-bottom: 10px;
+}
+
+/* GroupBox 样式 */
+QGroupBox {
+    font-weight: bold;
+    border: 1px solid #4a5568;
+    border-radius: 8px;
+    margin-top: 10px;
+    background-color: #4a5568;
+}
+QGroupBox::title {
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    padding: 0 10px;
+    color: #cbd5e0;
+    background-color: transparent;
+}
+
+/* 按钮通用样式 */
+QPushButton {
+    background-color: #4c51bf;
+    color: white;
+    border-radius: 6px;
+    padding: 8px 16px;
+    font-size: 14px;
+    border: none;
+}
+QPushButton:hover {
+    background-color: #434190;
+}
+QPushButton:pressed {
+    background-color: #3730a3;
+}
+
+QPushButton#fileButton {
+    background-color: #2f855a;
+}
+QPushButton#fileButton:hover {
+    background-color: #276749;
+}
+
+QPushButton#generateButton {
+    background-color: #c53030;
+    font-weight: bold;
+    font-size: 15px;
+}
+QPushButton#generateButton:hover {
+    background-color: #9b2c2c;
+}
+
+QPushButton#themeButton {
+    background-color: #805ad5;
+}
+QPushButton#themeButton:hover {
+    background-color: #6b46c1;
+}
+
+QPushButton#saveButton {
+    background-color: #3182ce;
+}
+QPushButton#saveButton:hover {
+    background-color: #2c5282;
+}
+
+QLabel#fileLabel {
+    color: #cbd5e0;  /* 更亮的文件标签颜色 */
+    font-size: 14px;
+    padding-left: 10px;
+    font-weight: 500;
+}
+
+/* 旋转框样式 */
+QSpinBox {
+    background-color: #4a5568;
+    color: #e2e8f0;
+    border: 1px solid #718096;
+    border-radius: 4px;
+    padding: 4px;
+}
+QSpinBox:hover {
+    border-color: #a0aec0;
+}
+QSpinBox:focus {
+    border-color: #4c51bf;
+}
+
+QLabel#rowsLabel,
+QLabel#colsLabel,
+QLabel#algoLabel {
+    color: #e2e8f0;  /* 更亮的标签文字颜色 */
+    font-weight: 500;
+    font-size: 14px;
+}
+
+/* 分隔线样式 */
+QFrame#separator {
+    color: #718096;
+}
+
+/* 左侧学生列表 */
+QListWidget {
+    border: 1px solid #4a5568;
+    border-radius: 6px;
+    outline: none;
+    background-color: #2d3748;
+    padding: 5px;
+    color: #f7fafc;  /* 更亮的白色 */
+}
+QListWidget::item {
+    padding: 8px;
+    border-bottom: 1px solid #4a5568;
+    color: #f7fafc;  /* 更亮的白色 */
+    font-size: 14px;
+    font-weight: 500;
+}
+QListWidget::item:hover {
+    background-color: #4a5568;
+}
+QListWidget::item:selected {
+    background-color: #4c51bf;
+    color: white;
+    font-weight: bold;
+}
+/* 复选框样式微调 */
+QListWidget::indicator {
+    width: 16px;
+    height: 16px;
+    background-color: #4a5568;
+    border: 1px solid #a0aec0;
+}
+QListWidget::indicator:checked {
+    background-color: #4c51bf;
+}
+
+/* 右侧表格 */
+QTableWidget {
+    border: 1px solid #4a5568;
+    border-radius: 6px;
+    gridline-color: #4a5568;
+    background-color: #2d3748;
+    color: #f7fafc;  /* 更亮的白色，提高对比度 */
+    selection-background-color: #4c51bf;
+    selection-color: white;
+}
+QHeaderView::section {
+    background-color: #4a5568;
+    padding: 6px;
+    border: none;
+    border-bottom: 1px solid #718096;
+    color: #edf2f7;  /* 更亮的标题文字颜色 */
+    font-weight: bold;
+    font-size: 13px;
+}
+QTableView::item {
+    color: #f7fafc;  /* 更亮的表格文字颜色 */
+    font-size: 14px;
+    font-weight: 500;
+}
+
+QLabel#watermarkLabel {
+    color: #718096;
+    font-size: 11px;
+    margin-top: 5px;
+}
+
+/* 表格中禁止配对学生的特殊样式（在深色主题中需要更明显的颜色） */
+/* 这些样式会覆盖程序代码中的设置，使禁止配对学生在深色主题中更明显 */
+QTableWidget::item[data-banned="true"] {
+    color: #f56565 !important;  /* 更亮的红色 */
+    font-weight: bold !important;
+    background-color: rgba(245, 101, 101, 0.1) !important;  /* 淡红色背景 */
+    border-left: 3px solid #ed8936 !important;  /* 橙色左边框作为额外标记 */
+}
+QTableWidget::item[data-empty="true"] {
+    color: #a0aec0 !important;  /* 空位的灰色 */
+    font-style: italic;
+}
+
+/* 进度条样式 */
+QProgressBar {
+    background-color: #4a5568;
+    border: 1px solid #718096;
+    border-radius: 4px;
+    text-align: center;
+    color: #e2e8f0;
+}
+QProgressBar::chunk {
+    background-color: #4c51bf;
+    border-radius: 3px;
+}
+
+/* 下拉框样式 */
+QComboBox {
+    background-color: #4a5568;
+    color: #e2e8f0;
+    border: 1px solid #718096;
+    border-radius: 4px;
+    padding: 4px;
+    min-height: 24px;
+}
+QComboBox:hover {
+    border-color: #a0aec0;
+}
+QComboBox::drop-down {
+    width: 20px;
+    border: none;
+}
+QComboBox::down-arrow {
+    image: none;
+    border-left: 5px solid transparent;
+    border-right: 5px solid transparent;
+    border-top: 5px solid #cbd5e0;
+}
