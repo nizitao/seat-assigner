@@ -6,11 +6,16 @@ from ui import SeatAssignerUI
 from logic import SeatAssignerLogic
 
 
-def resource_path(relative_path):
+def resource_path(relative_path: str) -> str:
     """ 获取资源绝对路径，兼容 PyInstaller 打包前后的环境 """
-    if hasattr(sys, '_MEIPASS'):
+    try:
         # PyInstaller 打包后的临时解压目录
-        return os.path.join(sys._MEIPASS, relative_path)
+        # 使用安全的方式访问 _MEIPASS 属性
+        meipass_path = sys._MEIPASS  # type: ignore[attr-defined]
+        if isinstance(meipass_path, str):
+            return os.path.join(meipass_path, relative_path)
+    except AttributeError:
+        pass
     # 普通开发环境目录
     return os.path.join(os.path.abspath("."), relative_path)
 
