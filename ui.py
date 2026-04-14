@@ -9,7 +9,7 @@ from PyQt5.QtCore import Qt
 class SeatAssignerUI(QWidget):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("课堂座位分配系统")
+        self.setWindowTitle("课堂座位智慧分配系统")
         self.resize(1000, 750)
         self._setup_ui()
 
@@ -20,7 +20,7 @@ class SeatAssignerUI(QWidget):
         main_layout.setSpacing(15)
 
         # 1. 标题区
-        self.title_label = QLabel("课堂座位分配系统")
+        self.title_label = QLabel("课堂座位智慧分配系统")
         self.title_label.setAlignment(Qt.AlignCenter)
         self.title_label.setObjectName("titleLabel")
         main_layout.addWidget(self.title_label)
@@ -104,7 +104,7 @@ class SeatAssignerUI(QWidget):
         # 4. 底部控制区（主题切换 + 保存按钮）
         bottom_control_layout = QHBoxLayout()
         
-        self.theme_btn = QPushButton("🌙 深色模式")
+        self.theme_btn = QPushButton("深色模式")
         self.theme_btn.setObjectName("themeButton")
         self.theme_btn.setFixedWidth(120)
         self.theme_btn.setCheckable(True)  # 设置为可切换按钮
@@ -112,7 +112,7 @@ class SeatAssignerUI(QWidget):
 
         bottom_control_layout.addStretch()
 
-        self.save_btn = QPushButton("💾 保存座位表")
+        self.save_btn = QPushButton("保存座位表")
         self.save_btn.setObjectName("saveButton")
         self.save_btn.setFixedWidth(150)
         bottom_control_layout.addWidget(self.save_btn)
@@ -152,7 +152,7 @@ class SeatAssignerUI(QWidget):
         # 6. 底部水印区
         footer_layout = QHBoxLayout()
 
-        self.watermark_label = QLabel("© 2026 课堂座位分配系统 | Powered by Nzt")
+        self.watermark_label = QLabel("© 2026 课堂座位智慧分配系统 | Powered by Nzt")
         self.watermark_label.setObjectName("watermarkLabel")
         self.watermark_label.setMaximumHeight(20)
 

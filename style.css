@@ -1,0 +1,238 @@
+/* 
+ * 课堂座位分配系统 - CSS样式表
+ * 支持浅色和深色主题
+ */
+
+/* ==================== 通用样式（两种主题共用） ==================== */
+
+/* 标题样式 */
+.main-header {
+    text-align: center;
+    padding: 20px;
+    border-radius: 10px;
+    margin-bottom: 30px;
+}
+
+/* 按钮基础样式 */
+.stButton>button {
+    width: 100%;
+    border-radius: 8px;
+    height: 45px;
+    font-weight: bold;
+}
+
+/* 进度条基础样式 */
+.stProgress > div > div > div > div {
+    background-color: #764ba2;
+}
+
+/* 信息框基础样式 */
+.info-box {
+    padding: 15px;
+    border-radius: 8px;
+    margin: 10px 0;
+    border-left: 4px solid #2196F3;
+}
+
+/* ==================== 浅色主题样式 ==================== */
+body[data-theme="light"] {
+    /* 整体页面样式 */
+    .stApp {
+        background-color: white !important;
+        color: black !important;
+    }
+    
+    /* 标题样式 */
+    .main-header {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white;
+    }
+    
+    /* 按钮样式 */
+    .stButton>button {
+        background-color: #f0f2f6 !important;
+        color: black !important;
+        border: 1px solid #d0d7de !important;
+    }
+    .stButton>button:hover {
+        background-color: #d0d7de !important;
+    }
+    
+    /* 侧边栏样式 - 始终浅色 */
+    .css-1d391kg, .sidebar .sidebar-content {
+        background-color: #f8f9fa !important;
+        border-right: 1px solid #d0d7de !important;
+    }
+    
+    /* 信息框样式 */
+    .info-box {
+        background-color: #e8f4fd;
+        color: black;
+    }
+    
+    /* 输入框样式 */
+    .stTextInput>div>div>input,
+    .stNumberInput>div>div>input,
+    .stSlider>div>div>div,
+    .stSelectbox>div>div>div {
+        background-color: white !important;
+        color: black !important;
+        border-color: #d0d7de !important;
+    }
+    
+    /* 标签样式 */
+    .stRadio>div,
+    .stCheckbox>div,
+    .stSelectbox>div,
+    .stSlider>div {
+        color: black !important;
+    }
+    
+    /* 表格单元格样式 */
+    .stDataFrame, .stTable {
+        background-color: white !important;
+        color: black !important;
+    }
+    
+    /* 标签页样式 */
+    .stTabs [data-baseweb="tab-list"] {
+        background-color: #f8f9fa !important;
+        border-bottom: 1px solid #d0d7de !important;
+    }
+    .stTabs [data-baseweb="tab"] {
+        color: black !important;
+    }
+    .stTabs [aria-selected="true"] {
+        background-color: white !important;
+    }
+    
+    /* 警告、成功、错误信息样式 */
+    .stAlert {
+        background-color: #f8f9fa !important;
+        color: black !important;
+        border: 1px solid #d0d7de !important;
+    }
+}
+
+/* ==================== 深色主题样式 ==================== */
+body[data-theme="dark"] {
+    /* 整体页面样式 */
+    .stApp {
+        background-color: #1e1e1e !important;
+        color: #ffffff !important;
+    }
+    
+    /* 标题样式 */
+    .main-header {
+        background: linear-gradient(135deg, #2d3436 0%, #636e72 100%);
+        color: #dfe6e9;
+        border: 1px solid #636e72;
+    }
+    
+    /* 按钮样式 */
+    .stButton>button {
+        background-color: #374151 !important;
+        color: white !important;
+        border: 1px solid #4b5563 !important;
+    }
+    .stButton>button:hover {
+        background-color: #4b5563 !important;
+    }
+    
+    /* 侧边栏样式 - 始终浅色 */
+    .css-1d391kg, .sidebar .sidebar-content {
+        background-color: #f8f9fa !important;
+        border-right: 1px solid #d0d7de !important;
+    }
+    
+    /* 进度条样式 */
+    .stProgress > div > div > div > div {
+        background-color: #6366f1 !important;
+    }
+    
+    /* 信息框样式 */
+    .info-box {
+        background-color: #374151;
+        color: #e5e7eb;
+        border-left: 4px solid #6366f1;
+    }
+    
+    /* 输入框样式 */
+    .stTextInput>div>div>input,
+    .stNumberInput>div>div>input,
+    .stSlider>div>div>div,
+    .stSelectbox>div>div>div {
+        background-color: #374151 !important;
+        color: white !important;
+        border-color: #4b5563 !important;
+    }
+    
+    /* 标签样式 */
+    .stRadio>div,
+    .stCheckbox>div,
+    .stSelectbox>div,
+    .stSlider>div {
+        color: #e5e7eb !important;
+    }
+    
+    /* 表格单元格样式 */
+    .stDataFrame, .stTable {
+        background-color: #374151 !important;
+        color: white !important;
+    }
+    
+    /* 标签页样式 */
+    .stTabs [data-baseweb="tab-list"] {
+        background-color: #374151 !important;
+        border-bottom: 1px solid #4b5563 !important;
+    }
+    .stTabs [data-baseweb="tab"] {
+        color: #d1d5db !important;
+    }
+    .stTabs [aria-selected="true"] {
+        background-color: #4b5563 !important;
+    }
+    
+    /* 警告、成功、错误信息样式 */
+    .stAlert {
+        background-color: #374151 !important;
+        color: #e5e7eb !important;
+        border: 1px solid #4b5563 !important;
+    }
+}
+
+/* ==================== 响应式设计 ==================== */
+@media (max-width: 768px) {
+    .main-header {
+        padding: 15px;
+        margin-bottom: 20px;
+    }
+    
+    .stButton>button {
+        height: 40px;
+        font-size: 14px;
+    }
+    
+    .info-box {
+        padding: 12px;
+        font-size: 14px;
+    }
+}
+
+/* ==================== 打印样式 ==================== */
+@media print {
+    .sidebar {
+        display: none !important;
+    }
+    
+    .stButton>button {
+        display: none !important;
+    }
+    
+    .main-header {
+        border: none !important;
+        background: none !important;
+        color: black !important;
+        text-shadow: none !important;
+    }
+}
