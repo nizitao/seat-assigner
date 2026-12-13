@@ -54,6 +54,9 @@ ROLE_RULE_ID = Qt.UserRole + 6    # int，组 id
 ROLE_RULE_COLOR = Qt.UserRole + 7 # int，颜色下标
 ROLE_RULE_PAIRS = Qt.UserRole + 8 # int，该组拆出的成对规则数
 ROLE_PENDING = Qt.UserRole + 9    # bool，是否在「待成组」队列里（Ctrl 跳选）
+ROLE_EXCLUDED = Qt.UserRole + 10  # bool，该生不安排座位（右键排除）
+ROLE_EDITABLE = Qt.UserRole + 11   # bool，规则编辑模式下显示勾选框
+ROLE_CHECKED = Qt.UserRole + 12    # bool，该生属于正在编辑的规则组
 
 
 def _rounded(rect: QRect, radius: int) -> QPainterPath:
@@ -88,6 +91,8 @@ class StudentListWidget(QListWidget):
     singleDragged = pyqtSignal()
     pendingChanged = pyqtSignal(int)   # 待成组人数
     commitRequested = pyqtSignal()     # 回车提交待成组队列
+    memberToggled = pyqtSignal(int)    # 编辑规则组时，点击某行切换是否属于该组
+    editDoneRequested = pyqtSignal()   # 编辑模式按 Esc
 
     DRAG_THRESHOLD = 6
 
@@ -102,6 +107,7 @@ class StudentListWidget(QListWidget):
         self._press_idx = None    # 按下行的学生索引，Ctrl+单击松手时用
         # 待成组队列：存学生索引（不是行号），搜索过滤后也不会错位
         self._pending = []
+        self._editable = False
         # 鼠标事件落在 viewport 上，跟踪必须开在这里，否则收不到 move
         self.viewport().setMouseTracking(True)
 
@@ -125,8 +131,23 @@ class StudentListWidget(QListWidget):
         self._press_idx = None
         self.viewport().update()
 
+    def set_editable(self, editable: bool):
+        """规则编辑模式：整行点击 = 切换勾选，不再触发拖动成组。"""
+        self._editable = bool(editable)
+        self.viewport().setCursor(
+            Qt.PointingHandCursor if self._editable else Qt.ArrowCursor
+        )
+
     def mousePressEvent(self, event):
         index = self.indexAt(event.pos())
+        if self._editable and event.button() == Qt.LeftButton and index.isValid():
+            self.setFocus()  # 让 Esc 能结束编辑
+            item = self.item(index.row())
+            idx = item.data(Qt.UserRole) if item is not None else None
+            if idx is not None:
+                self.memberToggled.emit(int(idx))
+            event.accept()
+            return
         if event.button() == Qt.LeftButton and index.isValid():
             item = self.item(index.row())
             self._press = event.pos()
@@ -144,6 +165,14 @@ class StudentListWidget(QListWidget):
         super().mousePressEvent(event)
 
     def keyPressEvent(self, event):
+        if self._editable:
+            if event.key() == Qt.Key_Escape:
+                self.editDoneRequested.emit()
+                event.accept()
+                return
+            if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+                event.accept()
+                return
         if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
             self.commitRequested.emit()
             event.accept()
@@ -269,6 +298,9 @@ class StudentItemDelegate(QStyledItemDelegate):
         hovered = bool(option.state & QStyle.State_MouseOver)
         colors = [int(c) for c in (index.data(ROLE_COLORS) or [])]
         pending = bool(index.data(ROLE_PENDING))
+        excluded = bool(index.data(ROLE_EXCLUDED))
+        editable = bool(index.data(ROLE_EDITABLE))
+        checked = bool(index.data(ROLE_CHECKED))
 
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing, True)
@@ -305,8 +337,28 @@ class StudentItemDelegate(QStyledItemDelegate):
             tick.lineTo(cx + 5, cy - 4)
             painter.drawPath(tick)
 
-        # 左侧色条：一名学生在多组里时按段堆叠（最多 4 段）
+        # 规则编辑模式：左侧勾选框（勾选 = 属于正在编辑的组）
         left = rect.left() + 6
+        if editable:
+            box = QRect(left, rect.center().y() - 7, 14, 14)
+            if checked:
+                painter.fillPath(_rounded(box, 3), QColor(pal["primary"]))
+                pen = QPen(QColor(pal.get("check_checked_fg", "#ffffff")), 2)
+                pen.setCapStyle(Qt.RoundCap)
+                pen.setJoinStyle(Qt.RoundJoin)
+                painter.setPen(pen)
+                tick = QPainterPath()
+                tick.moveTo(box.left() + 3, box.center().y())
+                tick.lineTo(box.left() + 6, box.bottom() - 4)
+                tick.lineTo(box.right() - 3, box.top() + 4)
+                painter.drawPath(tick)
+            else:
+                painter.setBrush(Qt.NoBrush)
+                painter.setPen(QPen(QColor(pal["card_border"]), 1))
+                painter.drawPath(_rounded(box, 3))
+            left = box.right() + 8
+
+        # 左侧色条：一名学生在多组里时按段堆叠（最多 4 段）
         rule_fg = pal.get("rule_fg", ["#3b6ef0"])
         if colors:
             bar = QRect(left, rect.top() + 5, 5, max(6, rect.height() - 10))
@@ -322,10 +374,14 @@ class StudentItemDelegate(QStyledItemDelegate):
                 painter.fillRect(seg_rect, QColor(rule_fg[c % len(rule_fg)]))
             left = bar.right() + 8
 
-        # 姓名
+        # 姓名（被排除的学生：灰色 + 删除线）
         font = QFont(option.font)
+        if excluded:
+            font.setStrikeOut(True)
         painter.setFont(font)
-        if selected:
+        if excluded:
+            painter.setPen(QColor(pal["empty_text"]))
+        elif selected:
             painter.setPen(QColor(pal["item_selected_text"]))
         else:
             painter.setPen(QColor(pal["text"]))
@@ -341,7 +397,7 @@ class StudentItemDelegate(QStyledItemDelegate):
 
 # ====================================================================== 座位委托
 class SeatItemDelegate(QStyledItemDelegate):
-    """座位卡：圆角色块 + 禁止/违规/空位三种语义。"""
+    """座位卡：小组底色 + 规则色点 + 违规红描边 / 空位。"""
 
     def __init__(self, palette_getter: Callable[[], Dict[str, Any]], parent=None):
         super().__init__(parent)
@@ -363,24 +419,27 @@ class SeatItemDelegate(QStyledItemDelegate):
         rect = option.rect.adjusted(4, 4, -4, -4)
         path = _rounded(rect, 8)
 
-        if kind == "empty":
+        if kind == "blocked":
+            # 被排除的座位：不安排人员，用灰底 + 斜线区分于普通空位
             bg = QColor(pal["empty_bg"])
             fg = QColor(pal["empty_text"])
             border = QColor(pal["card_border"])
             border_width = 1
             dashed = True
-        elif banned:
-            bg = QColor(pal["banned_bg"])
-            fg = QColor(pal["banned_text"])
-            border = QColor(pal["violation"] if violation else pal["banned_border"])
-            border_width = 2 if violation else 1
-            dashed = False
+        elif kind == "empty":
+            bg = QColor(pal["empty_bg"])
+            fg = QColor(pal["empty_text"])
+            border = QColor(pal["card_border"])
+            border_width = 1
+            dashed = True
         else:
+            # 规则不再整卡涂红：一律保留小组底色，规则靠右上角色点表示；
+            # 只有当前仍相邻的违规对用红色粗描边提醒。
             g = group % len(pal["group_bg"])
             bg = QColor(pal["group_bg"][g])
             fg = QColor(pal["group_text"][g])
-            border = QColor(pal["group_border"][g])
-            border_width = 1
+            border = QColor(pal["violation"] if violation else pal["group_border"][g])
+            border_width = 2 if violation else 1
             dashed = False
 
         painter.fillPath(path, bg)
@@ -389,6 +448,11 @@ class SeatItemDelegate(QStyledItemDelegate):
             pen.setStyle(Qt.DashLine)
         painter.setPen(pen)
         painter.drawPath(path)
+        if kind == "blocked":
+            painter.setPen(QPen(QColor(pal["empty_text"]), 1.5))
+            painter.drawLine(
+                rect.left() + 10, rect.bottom() - 9, rect.right() - 10, rect.top() + 9
+            )
 
         font = QFont(option.font)
         font.setBold(banned)
@@ -403,14 +467,32 @@ class SeatItemDelegate(QStyledItemDelegate):
         colors = [int(c) for c in (index.data(ROLE_COLORS) or [])]
         if colors and kind != "empty":
             rule_fg = pal.get("rule_fg", ["#3b6ef0"])
+            dot = 8  # 色点直径（原 6，太小不易辨认）
             x = rect.right() - 8
             painter.setPen(Qt.NoPen)
             for c in reversed(colors[:3]):
                 painter.setBrush(QColor(rule_fg[c % len(rule_fg)]))
-                painter.drawEllipse(QRect(x - 6, rect.top() + 6, 6, 6))
-                x -= 9
+                painter.drawEllipse(QRect(x - dot, rect.top() + 5, dot, dot))
+                x -= dot + 3
             painter.setBrush(Qt.NoBrush)
         painter.restore()
+
+
+class SeatTableWidget(QTableWidget):
+    """座位表：Ctrl + 左键快速切换「不安排人员」，方便连续点选一组座位。"""
+
+    seatToggled = pyqtSignal(int)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and event.modifiers() & Qt.ControlModifier:
+            index = self.indexAt(event.pos())
+            if index.isValid():
+                self.seatToggled.emit(
+                    index.row() * self.columnCount() + index.column()
+                )
+                event.accept()
+                return
+        super().mousePressEvent(event)
 
 
 # ====================================================================== 规则委托
@@ -523,11 +605,16 @@ class ShortcutDialog(QDialog):
 
     ROWS = (
         ("拖动", "在名单里按住左键拖过连续几行，松开即把这几个学生组成一组"),
+        ("改行列 / 选座", "停手后自动重排右侧座位表，无需点「生成座位表」"),
         ("Ctrl + 单击", "加入或移出「待成组」——可以跳着选不相邻的学生"),
         ("Ctrl + 拖动", "把框住的一段学生一次性加入「待成组」"),
         ("Enter", "把「待成组」的学生提交为一组（≥2 人才生效，按钮同效）"),
         ("Esc", "清空「待成组」；弹窗打开时关闭弹窗"),
         ("规则行 ✕", "删除这一组规则（只影响该组，其他人不受影响）"),
+        ("右键名单", "排除 / 恢复该生的座位安排（该生不参与排座）"),
+        ("右键座位", "禁用 / 恢复某个座位（该座位不安排人员）"),
+        ("Ctrl + 单击座位", "快速切换单个座位；连续点选可一次排除一组座位"),
+        ("右键规则", "「编辑」后本组成员会置顶，勾选 / 取消勾选即可增删；也可删除整组"),
         ("撤销 / 清空", "底部按钮：撤回上一组 / 清空全部规则"),
         ("第 N 周", "右上角下拉：逐周查看轮换后的座位"),
         ("F1", "随时打开这份快捷操作说明"),
@@ -831,7 +918,10 @@ class SeatAssignerUI(QWidget):
         self.student_list.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.student_list.setSelectionMode(QAbstractItemView.SingleSelection)
         self.student_list.setItemDelegate(StudentItemDelegate(self._palette_getter, self.student_list))
-        self.student_list.setToolTip("拖动框选 2 名及以上学生 -> 成组；按住 Ctrl 拖动 -> 加入待成组")
+        self.student_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.student_list.setToolTip(
+            "拖动框选 2 名及以上学生 -> 成组；Ctrl+拖动 -> 加入待成组；右键可排除该生"
+        )
         left.addWidget(self.student_list, 1)
 
         rules_head = QHBoxLayout()
@@ -853,7 +943,8 @@ class SeatAssignerUI(QWidget):
         self.rule_list.setSelectionMode(QAbstractItemView.SingleSelection)
         self.rule_list.setItemDelegate(RuleItemDelegate(self._palette_getter, self.rule_list))
         self.rule_list.setFixedHeight(122)
-        self.rule_list.setToolTip("一组 = 一条或多条成对规则；点右侧叉删除该组")
+        self.rule_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.rule_list.setToolTip("右键：编辑成员（本组置顶、勾选增删）/ 删除该组；点右侧叉也可删除")
         left.addWidget(self.rule_list)
 
         self.hint_label = QLabel(self.DEFAULT_HINT)
@@ -873,12 +964,17 @@ class SeatAssignerUI(QWidget):
         self.undo_btn.setObjectName("ghostButton")
         self.clear_btn = QPushButton("清空规则")
         self.clear_btn.setObjectName("ghostButton")
-        for btn in (self.undo_btn, self.clear_btn):
+        self.edit_done_btn = QPushButton("完成编辑")
+        self.edit_done_btn.setObjectName("ghostButton")
+        for btn in (self.undo_btn, self.clear_btn, self.edit_done_btn):
             btn.setCursor(Qt.PointingHandCursor)
             btn.setFixedHeight(30)
+        self.edit_done_btn.setVisible(False)
+        self.edit_done_btn.setToolTip("结束组内成员编辑（Esc 同效）")
         btn_row.addWidget(self.pending_btn)
         btn_row.addWidget(self.undo_btn)
         btn_row.addWidget(self.clear_btn)
+        btn_row.addWidget(self.edit_done_btn)
         btn_row.addStretch()
         left.addLayout(btn_row)
 
@@ -915,7 +1011,7 @@ class SeatAssignerUI(QWidget):
         self.podium_label.setFixedHeight(28)
         right.addWidget(self.podium_label)
 
-        self.table = QTableWidget()
+        self.table = SeatTableWidget()
         self.table.setObjectName("seatTable")
         self.table.setMouseTracking(True)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -925,6 +1021,10 @@ class SeatAssignerUI(QWidget):
         self.table.setCornerButtonEnabled(False)
         self.table.setWordWrap(False)
         self.table.setItemDelegate(SeatItemDelegate(self._palette_getter, self.table))
+        self.table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.table.setToolTip(
+            "右键座位：不安排人员 / 恢复该座位；Ctrl+单击可快速切换（连续点选一组）"
+        )
         self.table.horizontalHeader().setHighlightSections(False)
         self.table.verticalHeader().setHighlightSections(False)
         self.table.horizontalHeader().setDefaultAlignment(Qt.AlignCenter)
@@ -933,7 +1033,9 @@ class SeatAssignerUI(QWidget):
         self.table.verticalHeader().setDefaultSectionSize(54)
         right.addWidget(self.table, 1)
 
-        self.legend_label = QLabel("每 2 列为一个小组 · 卡片右上色点 = 所属规则组 · 红色描边 = 仍相邻")
+        self.legend_label = QLabel(
+            "每 2 列为一个小组 · 色点 = 规则组 · 红描边 = 仍相邻 · 右键可排除座位 / 学生"
+        )
         self.legend_label.setObjectName("hintLabel")
         right.addWidget(self.legend_label)
 
@@ -1009,6 +1111,61 @@ class SeatAssignerUI(QWidget):
         self.hint_label.setProperty("state", "")
         self.hint_label.style().unpolish(self.hint_label)
         self.hint_label.style().polish(self.hint_label)
+
+    def set_edit_mode(self, enabled: bool, members=()):
+        """切换名单的规则编辑模式，并按 members 设置勾选状态。"""
+        self.student_list.set_editable(enabled)
+        member_set = set(members or ())
+        self.student_list.blockSignals(True)
+        for row in range(self.student_list.count()):
+            item = self.student_list.item(row)
+            if item is None:
+                continue
+            idx = item.data(Qt.UserRole)
+            item.setData(ROLE_EDITABLE, enabled)
+            item.setData(ROLE_CHECKED, bool(enabled and idx in member_set))
+        self.student_list.blockSignals(False)
+        self.student_list.viewport().update()
+
+    def set_edit_checks(self, members):
+        """只刷新勾选状态（成员变化后调用）。"""
+        member_set = set(members or ())
+        for row in range(self.student_list.count()):
+            item = self.student_list.item(row)
+            if item is None or not item.data(ROLE_EDITABLE):
+                continue
+            item.setData(ROLE_CHECKED, item.data(Qt.UserRole) in member_set)
+        self.student_list.viewport().update()
+
+    def reorder_student_items(self, order):
+        """按给定学生索引顺序重排名单（保留每项的规则色条等数据）。"""
+        items = {}
+        while self.student_list.count():
+            item = self.student_list.takeItem(0)
+            if item is None:
+                break
+            idx = item.data(Qt.UserRole)
+            if idx is not None:
+                items[int(idx)] = item
+        for idx in order:
+            item = items.pop(idx, None)
+            if item is not None:
+                self.student_list.addItem(item)
+        for item in items.values():  # 兜底：不在 order 里的项追加到末尾
+            self.student_list.addItem(item)
+        self.student_list.viewport().update()
+
+    def set_student_excluded(self, index: int, excluded: bool):
+        """标记 / 取消名单里某个学生的「不安排座位」状态。"""
+        for row in range(self.student_list.count()):
+            item = self.student_list.item(row)
+            if item is not None and item.data(Qt.UserRole) == index:
+                item.setData(ROLE_EXCLUDED, excluded)
+                item.setToolTip(
+                    "已排除：不安排座位（右键可恢复）" if excluded else ""
+                )
+                break
+        self.student_list.viewport().update()
 
     def set_student_colors(self, color_map):
         """color_map: {学生索引: [颜色下标, ...]}，刷新左侧色条与座位卡色点。"""
@@ -1108,6 +1265,8 @@ class SeatAssignerUI(QWidget):
         item = QListWidgetItem(name)
         item.setData(Qt.UserRole, index)
         item.setData(ROLE_COLORS, [])
+        item.setData(ROLE_EDITABLE, False)
+        item.setData(ROLE_CHECKED, False)
         item.setSizeHint(QSize(240, StudentItemDelegate.ROW_HEIGHT))
         self.student_list.addItem(item)
         return item

@@ -33,7 +33,7 @@ import os
 import random
 import sys
 import time
-from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from PyQt5.QtCore import QThread, pyqtSignal
 
@@ -144,6 +144,53 @@ def week_permutation(
     return perm
 
 
+def _one_step_compressed(
+    rows: int,
+    cols: int,
+    row_shift: int,
+    col_shift: int,
+    student_seats: Sequence[int],
+) -> List[int]:
+    """单步换座在「紧凑座位空间」里的置换：第 i 个座位 -> 换座后的第 j 个座位。"""
+    total = rows * cols
+    if not student_seats or total <= 0:
+        return []
+    probe = [-1] * total
+    for i, seat in enumerate(student_seats):
+        probe[seat] = i
+    rotated = rotate_solution(probe, rows, cols, row_shift, col_shift, 1)
+    one = [0] * len(student_seats)
+    pos = 0
+    for v in rotated:
+        if v >= 0:
+            one[v] = pos
+            pos += 1
+    return one
+
+
+def masked_week_permutation(
+    rows: int,
+    cols: int,
+    row_shift: int,
+    col_shift: int,
+    step: int,
+    student_seats: Sequence[int],
+) -> List[int]:
+    """第 ``step + 1`` 周：紧凑座位序号 -> 该周紧凑座位序号。
+
+    与 ``week_permutation`` 的差别：禁用座位始终空缺，学生按换座后的行序
+    压实到可排座座位上，不会占到被排除的座位。
+    """
+    n = len(student_seats)
+    if n == 0:
+        return []
+    one = _one_step_compressed(rows, cols, row_shift, col_shift, student_seats)
+    perm = list(range(n))
+    for _ in range(max(0, int(step))):
+        perm = [one[p] for p in perm]
+    return perm
+
+
 def week_layout(
     solution: Sequence[int],
     rows: int,
@@ -152,16 +199,28 @@ def week_layout(
     col_shift: int,
     step: int = 1,
     n_empty: Optional[int] = None,
+    blocked_seats: Optional[Sequence[int]] = None,
 ) -> List[int]:
     """第 ``step`` 周的真实座位表：旋转 + 空位后靠。
 
     要求 ``solution`` 的空位在后缀（GA / SA 生成的解都满足）。
+    传入 ``blocked_seats`` 时走「禁用座位固定为空」的版本：学生只在可排座
+    座位之间轮换，被排除的座位每周都保持空缺。
     """
     total = rows * cols
     if total <= 0:
         return list(solution)
     base = list(solution[:total])
     base += [-1] * (total - len(base))
+    if blocked_seats:
+        blocked = {int(s) for s in blocked_seats}
+        n = sum(1 for v in base if v >= 0)
+        seats = [s for s in range(total) if s not in blocked][:n]
+        perm = masked_week_permutation(rows, cols, row_shift, col_shift, step, seats)
+        out = [-1] * total
+        for i, seat in enumerate(seats):
+            out[seats[perm[i]]] = base[seat]
+        return out
     if n_empty is None:
         n_empty = sum(1 for v in base if v < 0)
     perm = week_permutation(rows, cols, row_shift, col_shift, step, n_empty)
@@ -176,7 +235,12 @@ class OptimizationAlgorithm:
     """座位优化算法基类。
 
     内部表示：``solution`` 是长度为 ``rows * cols`` 的学生索引列表，
-    空位用 ``-1`` 占位。索引而非姓名，避免重名冲突。
+    空位用 ``-1`` 占位；内部实际只使用前 ``n_students`` 个「紧凑座位」，
+    其物理位置由 ``student_seats`` 给出。索引而非姓名，避免重名冲突。
+
+    ``blocked_seats`` 中的座位永不安排学生（UI 的「不为某个座位安排人员」）：
+    它们被排除在紧凑座位之外，轮换时也保持空缺；各求解器看到的座位空间
+    仍是 0..n-1，因此邻域 / 增量的实现不需要区分是否禁用。
     轮换参数 ``row_shift`` / ``col_shift`` 为**每次换座**的位移（排 / 列，
     正为向后、向右），``weeks`` 为推演周数（含初始的第 1 周）。
     """
@@ -190,17 +254,29 @@ class OptimizationAlgorithm:
         row_shift: int = 0,
         col_shift: int = 0,
         weeks: int = 1,
+        blocked_seats: Iterable[int] = (),
     ):
-        if n_students > rows * cols:
+        total = rows * cols
+        self.rows = rows
+        self.cols = cols
+        self.total_seats = total
+        blocked: Set[int] = set()
+        for seat in blocked_seats:
+            seat = int(seat)
+            if 0 <= seat < total:
+                blocked.add(seat)
+        self.blocked_seats = frozenset(blocked)
+        # 可排座座位（物理编号，行优先）；禁用座位不在其中
+        self.assignable_seats = [s for s in range(total) if s not in blocked]
+        if n_students > len(self.assignable_seats):
             raise ValueError(
-                f"学生人数 ({n_students}) 超过座位数 ({rows * cols})"
+                f"学生人数 ({n_students}) 超过可用座位数 ({len(self.assignable_seats)})"
             )
         self.n_students = n_students
         self.forbidden_pairs = set(forbidden_pairs)
-        self.rows = rows
-        self.cols = cols
-        self.total_seats = rows * cols
-        self.n_empty = self.total_seats - n_students
+        # 内部座位编号 i 对应物理座位 student_seats[i]；学生只会落在这里
+        self.student_seats = self.assignable_seats[:n_students]
+        self.n_empty = total - n_students
 
         # 位移归一化到 [0, rows) / [0, cols)；周数按轮换周期截断
         self.row_shift = row_shift % rows if rows else 0
@@ -213,27 +289,36 @@ class OptimizationAlgorithm:
 
     # ---------------------------------------------------------------- 邻接
     def _week_neighbor_map(self, step: int) -> List[List[int]]:
-        """第 step 周布局下，每个座位的「右 / 下」邻座（用原始座位号表示）。
+        """第 step 周布局下，每个内部座位（0..n-1）的「右 / 下」邻座。
 
-        映射取自 ``week_permutation``（旋转 + 空位后靠），把「周内坐标」的邻座
-        反解回原始座位号，不必每轮 fitness 都搬一遍矩阵。
+        内部座位 i 对应物理座位 ``student_seats[i]``；置换来自
+        ``masked_week_permutation``（旋转 + 学生压实到可排座座位），
+        因此禁用座位永远不参与邻接，也不必每轮搬矩阵。
         """
-        total = self.total_seats
-        perm = week_permutation(
-            self.rows, self.cols, self.row_shift, self.col_shift, step, self.n_empty
+        seats = self.student_seats
+        n = len(seats)
+        if n == 0 or self.rows <= 0 or self.cols <= 0:
+            return []
+        perm = masked_week_permutation(
+            self.rows, self.cols, self.row_shift, self.col_shift, step, seats
         )
-        inv = [0] * total
-        for base_idx, cell in enumerate(perm):
-            inv[cell] = base_idx
-
+        inv = [0] * n
+        for i, j in enumerate(perm):
+            inv[j] = i
+        cell_to_seat = {seat: i for i, seat in enumerate(seats)}
         maps: List[List[int]] = []
-        for base_idx in range(total):
-            r, c = divmod(perm[base_idx], self.cols)
+        for i in range(n):
+            cell = seats[perm[i]]
+            r, c = divmod(cell, self.cols)
             nbrs: List[int] = []
             if c < self.cols - 1:  # 右邻
-                nbrs.append(inv[perm[base_idx] + 1])
+                j = cell_to_seat.get(cell + 1)
+                if j is not None:
+                    nbrs.append(inv[j])
             if r < self.rows - 1:  # 下邻
-                nbrs.append(inv[perm[base_idx] + self.cols])
+                j = cell_to_seat.get(cell + self.cols)
+                if j is not None:
+                    nbrs.append(inv[j])
             maps.append(nbrs)
         return maps
 
@@ -243,6 +328,16 @@ class OptimizationAlgorithm:
         students = list(range(self.n_students))
         random.shuffle(students)
         return students + [-1] * self.n_empty
+
+    def to_physical_solution(self, solution: Sequence[int]) -> List[int]:
+        """内部紧凑解 -> 物理座位解：按 ``student_seats`` 落座，其余为 -1。"""
+        out = [-1] * self.total_seats
+        for i, seat in enumerate(self.student_seats):
+            if i < len(solution):
+                u = solution[i]
+                if u >= 0:
+                    out[seat] = u
+        return out
 
     # ---------------------------------------------------------------- 评估
     def conflicts(
@@ -307,9 +402,17 @@ class GeneticAlgorithm(OptimizationAlgorithm):
         row_shift: int = 0,
         col_shift: int = 0,
         weeks: int = 1,
+        blocked_seats: Iterable[int] = (),
     ):
         super().__init__(
-            n_students, forbidden_pairs, rows, cols, row_shift, col_shift, weeks
+            n_students,
+            forbidden_pairs,
+            rows,
+            cols,
+            row_shift,
+            col_shift,
+            weeks,
+            blocked_seats=blocked_seats,
         )
         self.pop_size = max(8, pop_size)
         self.generations = max(1, generations)
@@ -412,9 +515,17 @@ class SimulatedAnnealing(OptimizationAlgorithm):
         row_shift: int = 0,
         col_shift: int = 0,
         weeks: int = 1,
+        blocked_seats: Iterable[int] = (),
     ):
         super().__init__(
-            n_students, forbidden_pairs, rows, cols, row_shift, col_shift, weeks
+            n_students,
+            forbidden_pairs,
+            rows,
+            cols,
+            row_shift,
+            col_shift,
+            weeks,
+            blocked_seats=blocked_seats,
         )
         self.initial_temp = initial_temp
         self.final_temp = final_temp
@@ -654,9 +765,17 @@ class TabuSolver(OptimizationAlgorithm):
         tenure_jitter: int = 5,
         stagnation_limit: int = 250,
         conflict_bias: float = 0.85,
+        blocked_seats: Iterable[int] = (),
     ):
         super().__init__(
-            n_students, forbidden_pairs, rows, cols, row_shift, col_shift, weeks
+            n_students,
+            forbidden_pairs,
+            rows,
+            cols,
+            row_shift,
+            col_shift,
+            weeks,
+            blocked_seats=blocked_seats,
         )
         self.time_budget = max(0.05, float(time_budget))
         self.max_restarts = max(1, int(max_restarts))
@@ -937,9 +1056,17 @@ class CPSATSolver(OptimizationAlgorithm):
         time_limit: float = 1.0,
         workers: int = 0,
         time_budget: float = 2.0,
+        blocked_seats: Iterable[int] = (),
     ):
         super().__init__(
-            n_students, forbidden_pairs, rows, cols, row_shift, col_shift, weeks
+            n_students,
+            forbidden_pairs,
+            rows,
+            cols,
+            row_shift,
+            col_shift,
+            weeks,
+            blocked_seats=blocked_seats,
         )
         self.time_limit = max(0.05, float(time_limit))
         # 单线程在 120 对 / 6 周的实例上 3s 都证不出 INFEASIBLE，
@@ -1038,6 +1165,7 @@ class CPSATSolver(OptimizationAlgorithm):
             col_shift=self.col_shift,
             weeks=self.weeks,
             time_budget=self.time_budget,
+            blocked_seats=self.blocked_seats,
         )
 
     def solve(
@@ -1080,6 +1208,7 @@ class HybridSolver(CPSATSolver):
         cp_time_limit: float = 1.0,
         time_budget: float = 2.0,
         workers: int = 0,
+        blocked_seats: Iterable[int] = (),
     ):
         super().__init__(
             n_students,
@@ -1092,6 +1221,7 @@ class HybridSolver(CPSATSolver):
             time_limit=cp_time_limit,
             workers=workers,
             time_budget=time_budget,
+            blocked_seats=blocked_seats,
         )
         self.cp_time_limit = max(0.05, float(cp_time_limit))
 
@@ -1151,6 +1281,8 @@ class OptimizationThread(QThread):
         row_shift: int = 0,
         col_shift: int = 0,
         weeks: int = 1,
+        blocked_seats: Iterable[int] = (),
+        time_budget: Optional[float] = None,
     ):
         super().__init__()
         self.algorithm_type = algorithm_type
@@ -1161,6 +1293,8 @@ class OptimizationThread(QThread):
         self.row_shift = row_shift
         self.col_shift = col_shift
         self.weeks = weeks
+        self.blocked_seats = tuple(blocked_seats)
+        self.time_budget = time_budget
         self._stop = False
         self.solution: Optional[List[int]] = None
 
@@ -1174,6 +1308,10 @@ class OptimizationThread(QThread):
             cls = SOLVERS.get(self.algorithm_type)
             if cls is None:
                 raise ValueError(f"未知算法类型：{self.algorithm_type}")
+            kwargs = {}
+            # 只有支持时间预算的求解器才注入；自动更新用它把单次耗时压到亚秒级
+            if self.time_budget is not None and self.algorithm_type in ("TS", "CPSAT"):
+                kwargs["time_budget"] = float(self.time_budget)
             solver = cls(
                 self.n_students,
                 self.forbidden_pairs,
@@ -1182,16 +1320,19 @@ class OptimizationThread(QThread):
                 row_shift=self.row_shift,
                 col_shift=self.col_shift,
                 weeks=self.weeks,
+                blocked_seats=self.blocked_seats,
+                **kwargs,
             )
             solution = solver.solve(
                 progress_callback=self.progress.emit,
                 cancel_check=lambda: self._stop,
             )
-            self.solution = solution
+            # 求解器内部用紧凑座位编号，这里统一换成物理座位再交给 UI
+            self.solution = solver.to_physical_solution(solution)
             if not self._stop:
                 # 先发可行性结论再发解：队列投递保序，_on_result 能读到该标记
                 self.infeasible.emit(bool(getattr(solver, "infeasible", False)))
-                self.result.emit(solution)
+                self.result.emit(self.solution)
         except Exception as exc:  # noqa: BLE001 - 交给 UI 层统一提示
             self.error.emit(str(exc))
 

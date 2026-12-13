@@ -25,8 +25,8 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 import pandas as pd
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QFileDialog, QMessageBox, QListWidgetItem
+from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtWidgets import QFileDialog, QListWidgetItem, QMenu, QMessageBox
 
 from algorithms import (
     EMPTY,
@@ -37,9 +37,12 @@ from algorithms import (
     week_layout,
 )
 from theme import ThemeManager
+from ui import ROLE_RULE_ID
 
 
 RULE_COLOR_COUNT = 8  # 规则组配色数量（与 theme.py 的 rule_* 列表等长）
+RULE_MIN_MEMBERS = 2  # 每组约束规则至少保留 2 人（成对规则下限）
+BLOCKED_SEAT_LABEL = "禁用"  # 被排除座位的显示文字
 
 
 @dataclass
@@ -70,6 +73,10 @@ class SeatAssignerLogic:
         self._next_gid = 1
         self._color_map: Dict[int, List[int]] = {}
         self._constrained: Set[int] = set()
+        self._editing_gid: Optional[int] = None  # 正在编辑成员的规则组
+        # 排除规则：不排座的学生（名单索引）与座位（物理座位号）
+        self.excluded_students: Set[int] = set()
+        self.excluded_seats: Set[int] = set()
         self.current_matrix: Optional[List[List[str]]] = None
         self.current_rows = 0
         self.current_cols = 0
@@ -82,6 +89,14 @@ class SeatAssignerLogic:
         self._week_violations: List[List[Tuple[int, int]]] = []
         # 求解器是否**证明**了「不存在零冲突解」（CP-SAT 才会置 True）
         self._infeasible = False
+        # 自动更新：任何影响排座的变更都会去抖后重算一次
+        self._grid_rows = ui.rows_spinbox.value()
+        self._grid_cols = ui.cols_spinbox.value()
+        self._auto_pending = False
+        self._auto_timer = QTimer(ui)
+        self._auto_timer.setSingleShot(True)
+        self._auto_timer.setInterval(180)
+        self._auto_timer.timeout.connect(self._auto_generate)
 
         ui.file_btn.clicked.connect(self.load_file)
         ui.generate_btn.clicked.connect(self.generate_seats)
@@ -100,6 +115,17 @@ class SeatAssignerLogic:
         ui.cols_spinbox.valueChanged.connect(self._on_grid_changed)
         ui.rotate_check.toggled.connect(self._on_rotation_toggled)
         ui.week_combo.currentIndexChanged.connect(self._show_week)
+        ui.student_list.customContextMenuRequested.connect(self._show_student_menu)
+        ui.rule_list.customContextMenuRequested.connect(self._show_rule_menu)
+        ui.table.customContextMenuRequested.connect(self._show_seat_menu)
+        ui.table.seatToggled.connect(self._toggle_seat_exclusion)
+        ui.student_list.memberToggled.connect(self._on_member_toggled)
+        ui.student_list.editDoneRequested.connect(self._finish_group_edit)
+        ui.edit_done_btn.clicked.connect(self._finish_group_edit)
+        for combo in (ui.rotate_row_combo, ui.rotate_col_combo):
+            combo.currentIndexChanged.connect(lambda *_: self._schedule_auto_generate())
+        for spin in (ui.rotate_row_step, ui.rotate_col_step, ui.rotate_weeks):
+            spin.valueChanged.connect(lambda *_: self._schedule_auto_generate())
 
         self._sync_theme_button()
         self._update_grid_preview()
@@ -142,10 +168,14 @@ class SeatAssignerLogic:
         return names
 
     def _populate_student_list(self):
+        self._editing_gid = None
+        self.ui.edit_done_btn.setVisible(False)
+        self.ui.set_edit_mode(False)
         self.ui.student_list.clear_pending()
         self.ui.student_list.blockSignals(True)
         self.ui.student_list.clear()
         self.groups.clear()
+        self.excluded_students.clear()
         self._next_gid = 1
         try:
             self.students = self._read_names()
@@ -153,6 +183,8 @@ class SeatAssignerLogic:
             self.ui.student_list.blockSignals(False)
             self.students = []
             self.ui.count_label.setText("0 人")
+            # 旧名单的结果不能留下来（否则重绘会拿空名单去索引）
+            self._invalidate_solution()
             self._refresh_rules()
             QMessageBox.warning(self.ui, "读取失败", f"无法读取学生名单：\n{exc}")
             return
@@ -161,15 +193,316 @@ class SeatAssignerLogic:
             self.ui.add_student_item(name, i)
         self.ui.student_list.blockSignals(False)
 
-        self.ui.count_label.setText(f"{len(self.students)} 人")
+        self._refresh_count_label()
         self.ui.file_label.setText(os.path.basename(self.file_path))
+        self._invalidate_solution()
         self._apply_filter(self.ui.search_edit.text())
         self._refresh_rules()
         self.ui.status_label.setText(f"已加载 {len(self.students)} 名学生")
+        self._schedule_auto_generate()
+
+    # ================================================================ 排除
+    def _refresh_count_label(self):
+        n = len(self.students)
+        excluded = len(self.excluded_students)
+        self.ui.count_label.setText(f"{n} 人" + (f" · 排除 {excluded}" if excluded else ""))
+
+    def _active_students(self) -> List[int]:
+        """仍要安排座位的学生（名单索引，按名单顺序）。"""
+        return [i for i in range(len(self.students)) if i not in self.excluded_students]
+
+    def _solver_pairs(self, active: List[int]) -> Set[frozenset]:
+        """把成对规则映射到紧凑学生编号；涉及被排除学生的规则自动丢弃。"""
+        compact = {roster: k for k, roster in enumerate(active)}
+        pairs: Set[frozenset] = set()
+        for pair in self._forbidden_pairs():
+            a, b = tuple(pair)
+            ca, cb = compact.get(a), compact.get(b)
+            if ca is not None and cb is not None:
+                pairs.add(frozenset((ca, cb)))
+        return pairs
+
+    def _invalidate_solution(self):
+        """排除规则变化后，旧座位表不再有效：清空并回到空网格预览。"""
+        self._base_solution = None
+        self._rotation = (0, 0, 1)
+        self._week_violations = []
+        self.current_matrix = None
+        self.ui.save_btn.setEnabled(False)
+        self.ui.clear_week_selector()
+        self._update_grid_preview()
+
+    def _toggle_student_exclusion(self, index: int):
+        if not (0 <= index < len(self.students)):
+            return
+        name = self.students[index]
+        if index in self.excluded_students:
+            self.excluded_students.discard(index)
+            msg = f"已恢复「{name}」的座位安排"
+        else:
+            self.excluded_students.add(index)
+            msg = f"已排除「{name}」：不再安排座位"
+        self.ui.set_student_excluded(index, index in self.excluded_students)
+        self._refresh_count_label()
+        self._invalidate_solution()
+        self.ui.status_label.setText(msg + "；正在自动更新座位表")
+        self.ui.flash_hint(msg, warn=False)
+        self._schedule_auto_generate()
+
+    def _clear_student_exclusions(self):
+        if not self.excluded_students:
+            return
+        for index in list(self.excluded_students):
+            self.ui.set_student_excluded(index, False)
+        self.excluded_students.clear()
+        self._refresh_count_label()
+        self._invalidate_solution()
+        self.ui.status_label.setText("已清除全部人员排除；正在自动更新座位表")
+        self.ui.flash_hint("已清除全部人员排除", warn=False)
+        self._schedule_auto_generate()
+
+    def _toggle_seat_exclusion(self, seat: int):
+        rows, cols = self.ui.rows_spinbox.value(), self.ui.cols_spinbox.value()
+        if not (0 <= seat < rows * cols):
+            return
+        seat_name = f"第 {seat // cols + 1} 排第 {seat % cols + 1} 列"
+        if seat in self.excluded_seats:
+            self.excluded_seats.discard(seat)
+            msg = f"已恢复座位（{seat_name}）"
+        else:
+            self.excluded_seats.add(seat)
+            msg = f"已设为不安排人员（{seat_name}）"
+        self._invalidate_solution()
+        self.ui.status_label.setText(msg + "；正在自动更新座位表")
+        self.ui.flash_hint(msg, warn=False)
+        self._schedule_auto_generate()
+
+    def _clear_seat_exclusions(self):
+        if not self.excluded_seats:
+            return
+        self.excluded_seats.clear()
+        self._invalidate_solution()
+        self.ui.status_label.setText("已清除全部座位排除；正在自动更新座位表")
+        self.ui.flash_hint("已清除全部座位排除", warn=False)
+        self._schedule_auto_generate()
+
+    def _remap_excluded_seats(self, old_rows, old_cols, new_rows, new_cols):
+        """行列变化时按「排 / 列」坐标保留已选座位，超出新网格的丢弃。"""
+        if not self.excluded_seats or old_cols <= 0:
+            return
+        remapped: Set[int] = set()
+        for seat in self.excluded_seats:
+            row, col = divmod(seat, old_cols)
+            if row < new_rows and col < new_cols:
+                remapped.add(row * new_cols + col)
+        self.excluded_seats = remapped
+
+    # ---------------------------------------------------------- 自动更新
+    def _schedule_auto_generate(self):
+        """去抖后自动重算：连续改行列 / 连点座位只在停手后算一次。"""
+        if not (self.file_path and self.students):
+            return
+        if self.optimization_thread is not None:
+            self._auto_pending = True
+            self.optimization_thread.stop()
+        self._auto_timer.start()
+
+    def _auto_generate(self):
+        if not (self.file_path and self.students):
+            return
+        if self.optimization_thread is not None:
+            self._auto_pending = True
+            self.optimization_thread.stop()
+            return
+        self._auto_timer.stop()
+        self.generate_seats(auto=True)
+
+    # ---------------------------------------------------------- 规则组编辑
+    def _start_group_edit(self, gid: int):
+        """进入成员编辑：本组成员置顶，名单变为勾选列表。"""
+        group = next((g for g in self.groups if g.gid == gid), None)
+        if group is None:
+            return
+        self._editing_gid = gid
+        self.ui.student_list.clear_pending()
+        self._sort_students_for_edit()
+        self.ui.student_list.scrollToTop()
+        self.ui.edit_done_btn.setVisible(True)
+        self.ui.student_list.setToolTip(
+            "编辑模式：单击学生切换是否属于当前组；Esc 或「完成编辑」退出"
+        )
+        self.ui.status_label.setText(
+            f"正在编辑第 {gid} 组：勾选添加、取消勾选移除"
+            f"（至少保留 {RULE_MIN_MEMBERS} 人）"
+        )
+        self.ui.flash_hint(
+            "编辑模式：勾选 / 取消勾选名单中的学生，Esc 完成", warn=False, ms=4000
+        )
+
+    def _finish_group_edit(self):
+        if self._editing_gid is None:
+            return
+        self._editing_gid = None
+        self.ui.set_edit_mode(False)
+        self.ui.edit_done_btn.setVisible(False)
+        self.ui.reorder_student_items(list(range(len(self.students))))
+        self._apply_filter(self.ui.search_edit.text())
+        self.ui.student_list.scrollToTop()
+        self.ui.student_list.setToolTip(
+            "拖动框选 2 名及以上学生 -> 成组；Ctrl+拖动 -> 加入待成组；右键可排除该生"
+        )
+        self.ui.status_label.setText("已结束规则编辑")
+
+    def _sort_students_for_edit(self):
+        """按「本组成员在前、其他人按原顺序在后」重排名单。"""
+        if self._editing_gid is None:
+            return
+        group = next((g for g in self.groups if g.gid == self._editing_gid), None)
+        if group is None:
+            self._finish_group_edit()
+            return
+        members = list(group.members)
+        member_set = set(members)
+        order = members + [i for i in range(len(self.students)) if i not in member_set]
+        self.ui.reorder_student_items(order)
+        self.ui.set_edit_mode(True, members)
+        self._apply_filter(self.ui.search_edit.text())
+
+    def _on_member_toggled(self, index: int):
+        """编辑模式点击名单：取消勾选 = 移除，勾选其他人 = 添加。"""
+        if self._editing_gid is None:
+            return
+        group = next((g for g in self.groups if g.gid == self._editing_gid), None)
+        if group is None:
+            self._finish_group_edit()
+            return
+        if index in group.members:
+            if not self._remove_group_member(self._editing_gid, index):
+                self.ui.set_edit_checks(group.members)  # 被拒绝：保持勾选
+                return
+        elif not self._add_group_member(self._editing_gid, index):
+            return
+        self._sort_students_for_edit()
+        self.ui.status_label.setText(
+            f"正在编辑第 {self._editing_gid} 组：{len(group.members)} 人"
+            "（勾选添加，取消勾选移除）"
+        )
+
+    # ---------------------------------------------------------- 右键菜单
+    def _show_student_menu(self, pos):
+        if self._editing_gid is not None:
+            return
+        item = self.ui.student_list.itemAt(pos)
+        index = item.data(Qt.UserRole) if item is not None else None
+        menu = self._student_menu(index)
+        if menu is not None and menu.actions():
+            menu.exec_(self.ui.student_list.viewport().mapToGlobal(pos))
+
+    def _student_menu(self, index: Optional[int]) -> QMenu:
+        menu = QMenu(self.ui)
+        if index is not None:
+            text = "恢复为该生安排座位" if index in self.excluded_students else "不为该生安排座位"
+            action = menu.addAction(text)
+            action.triggered.connect(
+                lambda checked=False, i=index: self._toggle_student_exclusion(i)
+            )
+        if self.excluded_students:
+            if menu.actions():
+                menu.addSeparator()
+            clear = menu.addAction(f"清除全部人员排除（{len(self.excluded_students)}）")
+            clear.triggered.connect(self._clear_student_exclusions)
+        return menu
+
+    def _show_seat_menu(self, pos):
+        index = self.ui.table.indexAt(pos)
+        if not index.isValid():
+            return
+        rows, cols = self.ui.rows_spinbox.value(), self.ui.cols_spinbox.value()
+        seat = index.row() * cols + index.column()
+        if not (0 <= seat < rows * cols):
+            return
+        menu = self._seat_menu(seat)
+        if menu.actions():
+            menu.exec_(self.ui.table.viewport().mapToGlobal(pos))
+
+    def _seat_menu(self, seat: int) -> QMenu:
+        menu = QMenu(self.ui)
+        text = "恢复该座位（允许安排人员）" if seat in self.excluded_seats else "不安排人员（禁用该座位）"
+        action = menu.addAction(text)
+        action.triggered.connect(
+            lambda checked=False, s=seat: self._toggle_seat_exclusion(s)
+        )
+        if self.excluded_seats:
+            menu.addSeparator()
+            clear = menu.addAction(f"清除全部座位排除（{len(self.excluded_seats)}）")
+            clear.triggered.connect(self._clear_seat_exclusions)
+        return menu
+
+    def _show_rule_menu(self, pos):
+        item = self.ui.rule_list.itemAt(pos)
+        gid = item.data(ROLE_RULE_ID) if item is not None else None
+        if gid is None:
+            return
+        self._rule_menu(int(gid)).exec_(
+            self.ui.rule_list.viewport().mapToGlobal(pos)
+        )
+
+    def _rule_menu(self, gid: int) -> QMenu:
+        """右键规则组：编辑组内人员（添加 / 移除）或删除整组。"""
+        menu = QMenu(self.ui)
+        group = next((g for g in self.groups if g.gid == gid), None)
+        if group is None:
+            return menu
+        if self._editing_gid == gid:
+            edit = menu.addAction("完成编辑")
+            edit.triggered.connect(lambda checked=False: self._finish_group_edit())
+        else:
+            edit = menu.addAction("编辑（在名单中勾选成员）")
+            edit.triggered.connect(
+                lambda checked=False, g=gid: self._start_group_edit(g)
+            )
+        menu.addSeparator()
+        delete = menu.addAction("删除该组规则")
+        delete.triggered.connect(lambda checked=False, g=gid: self._remove_group(g))
+        return menu
+
+    def _add_group_member(self, gid: int, index: int) -> bool:
+        group = next((g for g in self.groups if g.gid == gid), None)
+        if group is None or index in group.members:
+            return False
+        if not (0 <= index < len(self.students)):
+            return False
+        group.members.append(index)
+        group.members.sort()
+        self._refresh_rules()
+        self.ui.status_label.setText(
+            f"已把「{self.students[index]}」加入第 {gid} 组（现 {len(group.members)} 人）"
+        )
+        self._schedule_auto_generate()
+        return True
+
+    def _remove_group_member(self, gid: int, index: int) -> bool:
+        group = next((g for g in self.groups if g.gid == gid), None)
+        if group is None or index not in group.members:
+            return False
+        if len(group.members) <= RULE_MIN_MEMBERS:
+            msg = f"每组至少保留 {RULE_MIN_MEMBERS} 名学生，已禁止保存本次编辑"
+            self.ui.flash_hint(msg, warn=True)
+            self.ui.status_label.setText(msg)
+            return False
+        group.members.remove(index)
+        self._refresh_rules()
+        self.ui.status_label.setText(
+            f"已从第 {gid} 组移除「{self.students[index]}」（现 {len(group.members)} 人）"
+        )
+        self._schedule_auto_generate()
+        return True
 
     # ================================================================ 规则
     def _on_group_dragged(self, rows: List[int]):
         """拖动框选松手：≥2 人成一组，1 人直接拒绝。"""
+        if self._editing_gid is not None:
+            return
         members: List[int] = []
         for row in rows:
             item = self.ui.student_list.item(row)
@@ -190,6 +523,8 @@ class SeatAssignerLogic:
 
     def _commit_pending(self):
         """把跳选集合提交为一组（与拖动成组走同一套校验）。"""
+        if self._editing_gid is not None:
+            return
         members = self.ui.student_list.pending_indices()
         if len(members) < 2:
             self._on_single_dragged()
@@ -242,28 +577,38 @@ class SeatAssignerLogic:
         self.ui.status_label.setText(
             f"已添加第 {len(self.groups)} 组：{names}（{detail}）"
         )
+        self._schedule_auto_generate()
 
     def _remove_group(self, gid: int):
         before = len(self.groups)
         self.groups = [g for g in self.groups if g.gid != int(gid)]
         if len(self.groups) != before:
+            if self._editing_gid == int(gid):
+                self._finish_group_edit()
             self._refresh_rules()
             self.ui.status_label.setText("已删除该组规则")
+            self._schedule_auto_generate()
 
     def _undo_group(self):
         if not self.groups:
             self.ui.flash_hint("没有可撤销的规则", warn=False)
             return
         group = self.groups.pop()
+        if self._editing_gid == group.gid:
+            self._finish_group_edit()
         self._refresh_rules()
         self.ui.status_label.setText(f"已撤销第 {group.gid} 组规则")
+        self._schedule_auto_generate()
 
     def _clear_groups(self):
         if not self.groups:
             return
         self.groups.clear()
+        if self._editing_gid is not None:
+            self._finish_group_edit()
         self._refresh_rules()
         self.ui.status_label.setText("已清空全部规则")
+        self._schedule_auto_generate()
 
     def _refresh_rules(self):
         """重建左侧色条 / 规则列表 / 统计，并同步座位卡色点映射。"""
@@ -288,6 +633,10 @@ class SeatAssignerLogic:
         self.ui.undo_btn.setEnabled(bool(self.groups))
         self.ui.clear_btn.setEnabled(bool(self.groups))
         self.ui.student_list.viewport().update()
+        # 规则变化后刷新已生成座位卡上的色点（布局不变，只更新标记）
+        if self._base_solution is not None and self.current_rows and self.current_cols:
+            week = self.ui.week_combo.currentIndex() if self._rotation[2] > 1 else 0
+            self._show_week(week)
 
     def _apply_filter(self, keyword: str):
         kw = (keyword or "").strip().lower()
@@ -307,7 +656,13 @@ class SeatAssignerLogic:
 
     # ================================================================ 网格
     def _on_grid_changed(self):
+        rows = self.ui.rows_spinbox.value()
+        cols = self.ui.cols_spinbox.value()
+        # 座位数量增减：按坐标保留已选座位，缩小时自动丢弃越界项
+        self._remap_excluded_seats(self._grid_rows, self._grid_cols, rows, cols)
+        self._grid_rows, self._grid_cols = rows, cols
         self._update_grid_preview()
+        self._schedule_auto_generate()
 
     def _on_rotation_toggled(self, checked: bool):
         """勾选后才展开方向 / 步长 / 周数设置"""
@@ -324,7 +679,8 @@ class SeatAssignerLogic:
                 self.ui.stats_label.setText(
                     f"{rows}×{cols} = {seats} 座 · 学生 {len(self.students)} 人 · 空位 {seats - len(self.students)}"
                 )
-                self.ui.status_label.setText("已按单周显示（重新生成才会应用新的轮换设置）")
+                self.ui.status_label.setText("已按单周显示；正在自动更新座位表")
+        self._schedule_auto_generate()
 
     def _rotation_settings(self, rows: int, cols: int) -> Tuple[int, int, int]:
         """读取「每周轮换」配置，返回 (行位移, 列位移, 周数)。
@@ -345,7 +701,9 @@ class SeatAssignerLogic:
         """行列变化时立即重画空网格，避免用户点生成后才发现列数不对"""
         rows = self.ui.rows_spinbox.value()
         cols = self.ui.cols_spinbox.value()
-        # 网格变了，旧的基准解与逐周结果一律作废
+        # 网格变了，旧的基准解、矩阵与导出一律作废
+        self.current_matrix = None
+        self.ui.save_btn.setEnabled(False)
         self._base_solution = None
         self._rotation = (0, 0, 1)
         self._week_violations = []
@@ -353,65 +711,120 @@ class SeatAssignerLogic:
         self.ui.build_seat_table(rows, cols)
         for r in range(rows):
             for c in range(cols):
-                self.ui.set_seat_cell(r, c, EMPTY, kind="empty")
+                seat = r * cols + c
+                if seat in self.excluded_seats:
+                    self.ui.set_seat_cell(r, c, BLOCKED_SEAT_LABEL, kind="blocked")
+                else:
+                    self.ui.set_seat_cell(r, c, EMPTY, kind="empty")
         seats = rows * cols
-        n = len(self.students)
+        available = max(0, seats - len(self.excluded_seats))
+        n = len(self.students) - len(self.excluded_students)
         rot_note = ""
         if self.ui.rotate_check.isChecked():
             _, _, weeks = self._rotation_settings(rows, cols)
             rot_note = " · 轮换无位移" if weeks == 1 else f" · 推演 {weeks} 周"
-        if n and n > seats:
-            self.ui.stats_label.setText(f"{rows}×{cols} = {seats} 座 · 学生 {n} 人超出 {n - seats} 个座位")
+        extra = (f" · 禁用 {len(self.excluded_seats)} 座" if self.excluded_seats else "")
+        extra += f" · 排除 {len(self.excluded_students)} 人" if self.excluded_students else ""
+        if n and n > available:
+            self.ui.stats_label.setText(
+                f"{rows}×{cols} = {seats} 座{extra} · 学生 {n} 人超出可用座位 {n - available} 个"
+            )
             self.ui.stats_label.setProperty("state", "warn")
         else:
             self.ui.stats_label.setText(
-                f"{rows}×{cols} = {seats} 座" + (f" · 空位 {seats - n}" if n else "") + rot_note
+                f"{rows}×{cols} = {seats} 座"
+                + (f" · 空位 {available - n}" if n else "")
+                + extra
+                + rot_note
             )
             self.ui.stats_label.setProperty("state", "")
         self.ui.stats_label.style().unpolish(self.ui.stats_label)
         self.ui.stats_label.style().polish(self.ui.stats_label)
 
     # ================================================================ 生成
-    def generate_seats(self):
+    def generate_seats(self, auto: bool = False):
         # 硬性重入保护：按钮禁用只是第一道防线，快速连点 / 键盘回车仍可能进来。
         # 重复起线程会覆盖引用，导致仍在运行的 QThread 被回收而崩溃。
         if self.optimization_thread is not None:
             return
+        if not auto:
+            # 用户主动生成：取消待执行的自动更新，按当前选择的算法跑
+            self._auto_timer.stop()
+            self._auto_pending = False
 
         if not self.file_path or not self.students:
-            QMessageBox.warning(self.ui, "提示", "请先选择学生名单 Excel 文件。")
+            if not auto:
+                QMessageBox.warning(self.ui, "提示", "请先选择学生名单 Excel 文件。")
             return
 
         rows = self.ui.rows_spinbox.value()
         cols = self.ui.cols_spinbox.value()
-        n = len(self.students)
         seats = rows * cols
-        if n > seats:
-            QMessageBox.warning(
-                self.ui,
-                "座位不足",
-                f"学生 {n} 人，座位只有 {rows}×{cols} = {seats} 个。\n"
-                f"请增加行数或列数，或减少学生名单。",
+        blocked = sorted(s for s in self.excluded_seats if 0 <= s < seats)
+        available = seats - len(blocked)
+        active = self._active_students()
+        n = len(active)
+        if n == 0:
+            msg = "所有学生都被排除，没有可安排的学生。"
+            if auto:
+                self.ui.status_label.setText("自动更新暂停：" + msg)
+                self.ui.flash_hint("没有可安排的学生，自动更新已暂停", warn=True)
+            else:
+                QMessageBox.warning(self.ui, "提示", msg)
+            return
+        if n > available:
+            msg = (
+                f"需要安排 {n} 名学生，可用座位只有 {available} 个"
+                f"（{rows}×{cols} = {seats} 座，已禁用 {len(blocked)} 座）。"
             )
+            if auto:
+                self.ui.status_label.setText("自动更新暂停：" + msg)
+                self.ui.flash_hint("座位不足，自动更新已暂停", warn=True)
+            else:
+                QMessageBox.warning(
+                    self.ui,
+                    "座位不足",
+                    msg + "\n请增加行数或列数、减少学生名单，或恢复被排除的座位。",
+                )
             return
 
-        pairs = self._forbidden_pairs()
+        pairs = self._solver_pairs(active)
         label = self.ui.algorithm_combo.currentText()
-        algo = label.split()[0]
+        # 自动更新固定用最快的 TS，手动生成才按用户选择的算法
+        algo = "TS" if auto else label.split()[0]
+        algo_label = "TS（自动预览）" if auto else label
         dr, dc, weeks = self._rotation_settings(rows, cols)
         self._pending_rotation = (dr, dc, weeks)
         self._infeasible = False
 
-        self._set_busy(True)
+        self._set_busy(True, auto=auto)
         self.ui.progress_bar.setValue(0)
-        run_text = f"正在运行 {label}…" + (f"（推演 {weeks} 周）" if weeks > 1 else "")
+        run_text = (
+            f"正在自动更新 · {algo_label}…" if auto else f"正在运行 {label}…"
+        ) + (f"（推演 {weeks} 周）" if weeks > 1 else "")
         if algo == "CPSAT" and not cp_available():
             run_text += " · CP-SAT 不可用，按禁忌搜索运行"
         self.ui.status_label.setText(run_text)
 
-        thread = OptimizationThread(algo, n, pairs, rows, cols, dr, dc, weeks)
+        pairs_roster = self._forbidden_pairs()
+        thread = OptimizationThread(
+            algo,
+            n,
+            pairs,
+            rows,
+            cols,
+            dr,
+            dc,
+            weeks,
+            blocked_seats=blocked,
+            time_budget=0.6 if auto else None,
+        )
         thread.progress.connect(self._on_progress)
-        thread.result.connect(lambda res: self._on_result(res, rows, cols, pairs))
+        thread.result.connect(
+            lambda res: self._on_result(
+                res, rows, cols, pairs_roster, active, blocked, algo_label, auto
+            )
+        )
         thread.error.connect(self._on_error)
         thread.infeasible.connect(self._on_infeasible)
         # QThread.finished 在 run() 完全退出后发出，用它做真正的清理，
@@ -420,28 +833,33 @@ class SeatAssignerLogic:
         self.optimization_thread = thread
         thread.start()
 
-    def _set_busy(self, busy: bool):
+    def _set_busy(self, busy: bool, auto: bool = False):
+        # 自动预览不锁输入：用户继续拖行列 / 改规则时，后台会自动取消并重算
+        locked = busy and not auto
         self.ui.generate_btn.setEnabled(not busy)
         self.ui.file_btn.setEnabled(not busy)
-        self.ui.rows_spinbox.setEnabled(not busy)
-        self.ui.cols_spinbox.setEnabled(not busy)
-        self.ui.algorithm_combo.setEnabled(not busy)
-        self.ui.rotate_check.setEnabled(not busy)
-        self.ui.student_list.setEnabled(not busy)
-        self.ui.rule_list.setEnabled(not busy)
-        self.ui.pending_btn.setEnabled((not busy) and len(self.ui.student_list.pending_indices()) >= 2)
-        has_rules = bool(self.groups)
-        self.ui.undo_btn.setEnabled((not busy) and has_rules)
-        self.ui.clear_btn.setEnabled((not busy) and has_rules)
         for w in (
+            self.ui.rows_spinbox,
+            self.ui.cols_spinbox,
+            self.ui.algorithm_combo,
+            self.ui.rotate_check,
+            self.ui.student_list,
+            self.ui.rule_list,
             self.ui.rotate_row_combo,
             self.ui.rotate_row_step,
             self.ui.rotate_col_combo,
             self.ui.rotate_col_step,
             self.ui.rotate_weeks,
             self.ui.week_combo,
+            self.ui.edit_done_btn,
         ):
-            w.setEnabled(not busy)
+            w.setEnabled(not locked)
+        self.ui.pending_btn.setEnabled(
+            (not locked) and len(self.ui.student_list.pending_indices()) >= 2
+        )
+        has_rules = bool(self.groups)
+        self.ui.undo_btn.setEnabled((not locked) and has_rules)
+        self.ui.clear_btn.setEnabled((not locked) and has_rules)
         self.ui.progress_bar.setVisible(busy)
 
     def _on_infeasible(self, flag: bool):
@@ -462,6 +880,10 @@ class SeatAssignerLogic:
             thread.wait()
             thread.deleteLater()
         self._set_busy(False)
+        if self._auto_pending:
+            self._auto_pending = False
+            self._auto_timer.stop()
+            self._auto_generate()
 
     def shutdown(self):
         """程序退出前调用：取消并等待后台线程，避免退出时崩溃。"""
@@ -471,24 +893,66 @@ class SeatAssignerLogic:
             thread.wait(5000)
 
     # ---------------------------------------------------------------- 逐周
-    def _n_empty(self) -> int:
-        return max(0, self.current_rows * self.current_cols - len(self.students))
-
     def _week_solution(self, k: int) -> List[int]:
-        """第 k+1 周的解：旋转 + 空位后靠（中间不留空位）"""
+        """第 k+1 周的解：旋转 + 空位后靠；禁用座位每周保持空缺。"""
         rows, cols = self.current_rows, self.current_cols
         dr, dc, _ = self._rotation
         if self._base_solution is None:
             return []
-        return week_layout(self._base_solution, rows, cols, dr, dc, k, self._n_empty())
+        n_empty = sum(1 for v in self._base_solution if v < 0)
+        return week_layout(
+            self._base_solution,
+            rows,
+            cols,
+            dr,
+            dc,
+            k,
+            n_empty,
+            blocked_seats=sorted(self.excluded_seats),
+        )
 
-    def _on_result(self, solution: List[int], rows: int, cols: int, pairs: Set[frozenset]):
+    def _on_result(
+        self,
+        solution: List[int],
+        rows: int,
+        cols: int,
+        pairs: Set[frozenset],
+        active: List[int],
+        blocked: List[int],
+        algo_label: str,
+        auto: bool = False,
+    ):
+        # 计算期间输入又变了：丢弃过期结果，等自动重算按最新状态出图
+        if (rows, cols) != (
+            self.ui.rows_spinbox.value(),
+            self.ui.cols_spinbox.value(),
+        ):
+            return
+        if list(active) != self._active_students():
+            return
+        if set(pairs) != self._forbidden_pairs():
+            return
+        if set(blocked) != {s for s in self.excluded_seats if 0 <= s < rows * cols}:
+            return
         dr, dc, weeks = self._pending_rotation
-        n_empty = max(0, rows * cols - len(self.students))
+        if (dr, dc, weeks) != self._rotation_settings(rows, cols):
+            return  # 计算期间轮换参数变了，等自动重算
+        # 求解器返回紧凑学生编号，这里换回名单索引
+        solution = [active[v] if v >= 0 else -1 for v in solution]
+        n_empty = max(0, rows * cols - len(blocked) - len(active))
         # 逐周校验：换座后的布局会不会把禁止配对凑到一起
         self._week_violations = [
             verify_layout(
-                week_layout(solution, rows, cols, dr, dc, k, n_empty),
+                week_layout(
+                    solution,
+                    rows,
+                    cols,
+                    dr,
+                    dc,
+                    k,
+                    n_empty,
+                    blocked_seats=blocked,
+                ),
                 pairs,
                 rows,
                 cols,
@@ -512,8 +976,9 @@ class SeatAssignerLogic:
         self.ui.save_btn.setEnabled(True)
 
         seats = rows * cols
-        empty = seats - len(self.students)
-        algo = self.ui.algorithm_combo.currentText()
+        available = seats - len(blocked)
+        empty = max(0, available - len(active))
+        head = "已自动更新" if auto else "已生成"
         total_conflicts = sum(len(v) for v in self._week_violations)
         bad_weeks = [k + 1 for k, v in enumerate(self._week_violations) if v]
 
@@ -527,22 +992,26 @@ class SeatAssignerLogic:
                     + " 不存在零冲突方案"
                 )
                 self.ui.status_label.setText(
-                    f"已证明无解 · {algo} · {scope}，最优仍余 {total_conflicts} 处违规；"
+                    f"已证明无解 · {algo_label} · {scope}，最优仍余 {total_conflicts} 处违规；"
                     "建议减少勾选人数或缩短推演周数"
                 )
             else:
                 self.ui.status_label.setText(
-                    f"已生成 · {algo} · {where}仍有 {total_conflicts} 对禁止配对相邻（已用红框标出）"
+                    f"{head} · {algo_label} · {where}仍有 {total_conflicts} 对禁止配对相邻（已用红框标出）"
                 )
         else:
             self.ui.stats_label.setProperty("state", "ok")
             self.ui.status_label.setText(
-                f"已生成 · {algo} · {weeks} 周轮换内无禁止配对相邻"
+                f"{head} · {algo_label} · {weeks} 周轮换内无禁止配对相邻"
                 if weeks > 1
-                else f"已生成 · {algo} · 全部约束满足"
+                else f"{head} · {algo_label} · 全部约束满足"
             )
 
-        stats = f"{rows}×{cols} = {seats} 座 · 学生 {len(self.students)} 人 · 空位 {empty}"
+        stats = f"{rows}×{cols} = {seats} 座 · 学生 {len(active)} 人 · 空位 {empty}"
+        if blocked:
+            stats += f" · 禁用 {len(blocked)} 座"
+        if self.excluded_students:
+            stats += f" · 排除 {len(self.excluded_students)} 人"
         if weeks > 1:
             stats += f" · 轮换 {weeks} 周"
         self.ui.stats_label.setText(stats)
@@ -550,13 +1019,18 @@ class SeatAssignerLogic:
         self.ui.stats_label.style().polish(self.ui.stats_label)
 
     def _build_matrix(self, layout: List[int], rows: int, cols: int) -> List[List[str]]:
-        return [
-            [
-                EMPTY if layout[r * cols + c] < 0 else self.students[layout[r * cols + c]]
-                for c in range(cols)
-            ]
-            for r in range(rows)
-        ]
+        matrix: List[List[str]] = []
+        for r in range(rows):
+            row: List[str] = []
+            for c in range(cols):
+                seat = r * cols + c
+                if seat in self.excluded_seats:
+                    row.append(BLOCKED_SEAT_LABEL)
+                else:
+                    value = layout[seat]
+                    row.append(EMPTY if value < 0 else self.students[value])
+            matrix.append(row)
+        return matrix
 
     def _show_week(self, index: int):
         """切换查看第 index+1 周（index 从 0 起）"""
@@ -588,6 +1062,9 @@ class SeatAssignerLogic:
         for r in range(rows):
             for c in range(cols):
                 idx = r * cols + c
+                if idx in self.excluded_seats:
+                    self.ui.set_seat_cell(r, c, BLOCKED_SEAT_LABEL, kind="blocked")
+                    continue
                 name = matrix[r][c]
                 is_empty = solution[idx] < 0
                 self.ui.set_seat_cell(
