@@ -14,7 +14,8 @@
 * 轮换推演：勾选后可指定每周换座的方向与步长（末排末列绕回），优化目标
   覆盖整个推演周期；右侧「第 N 周」切换器可逐周查看，导出时每周一个工作表。
 * 约束以**组**维护：拖动框选 n≥2 名学生成一组，组内展开成 C(n,2) 条
-  「两人不能相邻」的成对规则；单人不能成组，重复组合会被拒绝。
+  「两人不能相邻」的成对规则；单人不能成组，展开后全为已有规则的组合
+  会被忽略（不成组）。
 """
 
 from __future__ import annotations
@@ -210,8 +211,20 @@ class SeatAssignerLogic:
         if len(members) < 2:
             self._on_single_dragged()
             return
-        if any(set(g.members) == set(members) for g in self.groups):
-            self.ui.flash_hint("相同的组合已存在，未重复添加", warn=False)
+        # 按「成对规则」去重：新组合拆出的每一对，若都已存在于现有规则里，
+        # 就不再建组（例如先加 3 人组，再加其中任意 2 人）。
+        existing = self._forbidden_pairs()
+        pairs = [
+            frozenset((a, b))
+            for i, a in enumerate(members)
+            for b in members[i + 1:]
+        ]
+        skipped = [pair for pair in pairs if pair in existing]
+        if len(skipped) == len(pairs):
+            if any(set(g.members) == set(members) for g in self.groups):
+                self.ui.flash_hint("相同的组合已存在，未重复添加", warn=False)
+            else:
+                self.ui.flash_hint("这些成对规则已存在，未重复添加", warn=False)
             return
         group = RuleGroup(
             gid=self._next_gid,
@@ -222,8 +235,12 @@ class SeatAssignerLogic:
         self.groups.append(group)
         self._refresh_rules()
         names = " - ".join(self.students[i] for i in members)
+        added = len(pairs) - len(skipped)
+        detail = f"新增 {added} 对成对规则"
+        if skipped:
+            detail += f"，{len(skipped)} 对已存在"
         self.ui.status_label.setText(
-            f"已添加第 {len(self.groups)} 组：{names}（{group.pair_count} 对成对规则）"
+            f"已添加第 {len(self.groups)} 组：{names}（{detail}）"
         )
 
     def _remove_group(self, gid: int):
