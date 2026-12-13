@@ -78,6 +78,8 @@ class StudentListWidget(QListWidget):
     * 单击：只高亮该行，不改规则；
     * 拖动：橡皮筋框选，松开时发 ``groupDragged(rows)``（≥2 行）；
     * 只框到 1 行就松手：发 ``singleDragged()``，由 logic 提示并阻止；
+    * Ctrl + 单击：切换该行的「待成组」状态（可跳着选）；
+    * Ctrl + 拖动：把框住的行整段加入「待成组」，不改动已有队列；
     * 每次框选都是**新的一组**，不保留上次选择，所以「松开后再次点击或拖动」
       天然就是在建下一组。
     """
@@ -96,6 +98,8 @@ class StudentListWidget(QListWidget):
         self._dragging = False
         self._band = QRect()
         self._band_rows = []
+        self._drag_ctrl = False   # 本次拖动是否按着 Ctrl：加到待成组而非成组
+        self._press_idx = None    # 按下行的学生索引，Ctrl+单击松手时用
         # 待成组队列：存学生索引（不是行号），搜索过滤后也不会错位
         self._pending = []
         # 鼠标事件落在 viewport 上，跟踪必须开在这里，否则收不到 move
@@ -117,28 +121,24 @@ class StudentListWidget(QListWidget):
         self._dragging = False
         self._band = QRect()
         self._band_rows = []
+        self._drag_ctrl = False
+        self._press_idx = None
         self.viewport().update()
 
     def mousePressEvent(self, event):
         index = self.indexAt(event.pos())
-        if (
-            event.button() == Qt.LeftButton
-            and index.isValid()
-            and event.modifiers() & Qt.ControlModifier
-        ):
-            # Ctrl + 单击：把这一行加进 / 移出待成组队列（可跳着选）
-            item = self.item(index.row())
-            idx = item.data(Qt.UserRole) if item is not None else None
-            if idx is not None:
-                self.toggle_pending(idx)
-            event.accept()
-            return
         if event.button() == Qt.LeftButton and index.isValid():
+            item = self.item(index.row())
             self._press = event.pos()
             self._dragging = False
             self._band_rows = []
-            self.clearSelection()
-            self.setCurrentIndex(self.indexAt(event.pos()))
+            # 先记下 Ctrl 状态：松手时没拖动 = Ctrl+单击（切换），
+            # 拖动过 = Ctrl+拖动（整段加入待成组）
+            self._drag_ctrl = bool(event.modifiers() & Qt.ControlModifier)
+            self._press_idx = item.data(Qt.UserRole) if item is not None else None
+            if not self._drag_ctrl:
+                self.clearSelection()
+                self.setCurrentIndex(index)
             event.accept()
             return
         super().mousePressEvent(event)
@@ -159,7 +159,8 @@ class StudentListWidget(QListWidget):
             if not self._dragging:
                 if (event.pos() - self._press).manhattanLength() >= self.DRAG_THRESHOLD:
                     self._dragging = True
-                    self.clearSelection()
+                    if not self._drag_ctrl:
+                        self.clearSelection()
             if self._dragging:
                 self._band = QRect(self._press, event.pos()).normalized()
                 self._band_rows = self._rows_in_band(self._band)
@@ -171,7 +172,21 @@ class StudentListWidget(QListWidget):
     def mouseReleaseEvent(self, event):
         if self._press is not None:
             rows, dragging = self._band_rows, self._dragging
+            ctrl, press_idx = self._drag_ctrl, self._press_idx
             self._reset_band()
+            if ctrl:
+                # Ctrl+拖动：整段加入待成组；原地松手按 Ctrl+单击处理
+                if dragging:
+                    indices = []
+                    for row in rows:
+                        item = self.item(row)
+                        if item is not None:
+                            indices.append(item.data(Qt.UserRole))
+                    self.add_to_pending(indices)
+                elif press_idx is not None:
+                    self.toggle_pending(press_idx)
+                event.accept()
+                return
             if dragging:
                 self.clearSelection()
                 if len(rows) >= 2:
@@ -192,6 +207,16 @@ class StudentListWidget(QListWidget):
         else:
             self._pending.append(index)
         self._apply_pending()
+
+    def add_to_pending(self, indices: list):
+        """整段加入待成组（Ctrl+拖动）：已在队列里的不重复添加。"""
+        added = False
+        for index in indices:
+            if index is not None and index not in self._pending:
+                self._pending.append(index)
+                added = True
+        if added:
+            self._apply_pending()
 
     def clear_pending(self):
         if not self._pending:
@@ -499,6 +524,7 @@ class ShortcutDialog(QDialog):
     ROWS = (
         ("拖动", "在名单里按住左键拖过连续几行，松开即把这几个学生组成一组"),
         ("Ctrl + 单击", "加入或移出「待成组」——可以跳着选不相邻的学生"),
+        ("Ctrl + 拖动", "把框住的一段学生一次性加入「待成组」"),
         ("Enter", "把「待成组」的学生提交为一组（≥2 人才生效，按钮同效）"),
         ("Esc", "清空「待成组」；弹窗打开时关闭弹窗"),
         ("规则行 ✕", "删除这一组规则（只影响该组，其他人不受影响）"),
@@ -805,7 +831,7 @@ class SeatAssignerUI(QWidget):
         self.student_list.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.student_list.setSelectionMode(QAbstractItemView.SingleSelection)
         self.student_list.setItemDelegate(StudentItemDelegate(self._palette_getter, self.student_list))
-        self.student_list.setToolTip("按住左键拖动框选 2 名及以上学生 -> 生成一组成对规则")
+        self.student_list.setToolTip("拖动框选 2 名及以上学生 -> 成组；按住 Ctrl 拖动 -> 加入待成组")
         left.addWidget(self.student_list, 1)
 
         rules_head = QHBoxLayout()
@@ -968,7 +994,7 @@ class SeatAssignerUI(QWidget):
         ShortcutDialog(self).exec_()
 
     # -------------------------------------------------------------- 规则 / 提示
-    DEFAULT_HINT = "拖动连续行即时成组；Ctrl+单击可跳选，回车或「成组」提交"
+    DEFAULT_HINT = "拖动连续行即时成组；Ctrl+单击 / 拖动加入待成组，回车或「成组」提交"
 
     def flash_hint(self, text: str, warn: bool = True, ms: int = 2600):
         """临时提示：单人成组被拒等场景用，不需要弹窗打断操作。"""
