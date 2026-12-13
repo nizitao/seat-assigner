@@ -461,7 +461,11 @@ class SeatItemDelegate(QStyledItemDelegate):
 
         # 座位内容刚变化：约半秒的蓝色呼吸光晕，播完自动结束
         seat = index.data(ROLE_SEAT)
-        if seat is not None and self._anim_progress is not None:
+        if (
+            kind != "blocked"  # 禁用座位不参与变更动画
+            and seat is not None
+            and self._anim_progress is not None
+        ):
             progress = self._anim_progress(int(seat))
             if progress is not None:
                 fade = math.sin(math.pi * max(0.0, min(1.0, progress)))

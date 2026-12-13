@@ -1089,7 +1089,8 @@ class SeatAssignerLogic:
         changed = [
             idx
             for idx, value in state.items()
-            if self._seat_snapshot is not None
+            if value[1] != "blocked"  # 禁用座位不闪
+            and self._seat_snapshot is not None
             and self._seat_snapshot.get(idx) != value
         ]
         self._seat_snapshot = state
