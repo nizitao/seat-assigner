@@ -12,6 +12,9 @@
 
 from __future__ import annotations
 
+import math
+import time
+
 from typing import Any, Callable, Dict, Optional
 
 from PyQt5.QtCore import QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
@@ -57,6 +60,7 @@ ROLE_PENDING = Qt.UserRole + 9    # bool，是否在「待成组」队列里（C
 ROLE_EXCLUDED = Qt.UserRole + 10  # bool，该生不安排座位（右键排除）
 ROLE_EDITABLE = Qt.UserRole + 11   # bool，规则编辑模式下显示勾选框
 ROLE_CHECKED = Qt.UserRole + 12    # bool，该生属于正在编辑的规则组
+ROLE_SEAT = Qt.UserRole + 13       # int，座位号（供变更动画按座位索引定位）
 
 
 def _rounded(rect: QRect, radius: int) -> QPainterPath:
@@ -399,9 +403,15 @@ class StudentItemDelegate(QStyledItemDelegate):
 class SeatItemDelegate(QStyledItemDelegate):
     """座位卡：小组底色 + 规则色点 + 违规红描边 / 空位。"""
 
-    def __init__(self, palette_getter: Callable[[], Dict[str, Any]], parent=None):
+    def __init__(
+        self,
+        palette_getter: Callable[[], Dict[str, Any]],
+        anim_progress: Optional[Callable[[int], Optional[float]]] = None,
+        parent=None,
+    ):
         super().__init__(parent)
         self._palette = palette_getter
+        self._anim_progress = anim_progress
 
     def sizeHint(self, option, index) -> QSize:
         return QSize(96, 54)
@@ -448,6 +458,21 @@ class SeatItemDelegate(QStyledItemDelegate):
             pen.setStyle(Qt.DashLine)
         painter.setPen(pen)
         painter.drawPath(path)
+
+        # 座位内容刚变化：约半秒的蓝色呼吸光晕，播完自动结束
+        seat = index.data(ROLE_SEAT)
+        if seat is not None and self._anim_progress is not None:
+            progress = self._anim_progress(int(seat))
+            if progress is not None:
+                fade = math.sin(math.pi * max(0.0, min(1.0, progress)))
+                glow = QColor(pal.get("primary", "#3b6ef0"))
+                glow.setAlpha(int(52 * fade))
+                painter.fillPath(path, glow)
+                ring = QColor(pal.get("primary", "#3b6ef0"))
+                ring.setAlpha(int(235 * fade))
+                painter.setPen(QPen(ring, 2))
+                painter.drawPath(path)
+
         if kind == "blocked":
             painter.setPen(QPen(QColor(pal["empty_text"]), 1.5))
             painter.drawLine(
@@ -614,6 +639,7 @@ class ShortcutDialog(QDialog):
         ("右键名单", "排除 / 恢复该生的座位安排（该生不参与排座）"),
         ("右键座位", "禁用 / 恢复某个座位（该座位不安排人员）"),
         ("Ctrl + 单击座位", "快速切换单个座位；连续点选可一次排除一组座位"),
+        ("座位闪一下", "表示该座位内容刚刚变化，约半秒后自动结束"),
         ("右键规则", "「编辑」后本组成员会置顶，勾选 / 取消勾选即可增删；也可删除整组"),
         ("撤销 / 清空", "底部按钮：撤回上一组 / 清空全部规则"),
         ("第 N 周", "右上角下拉：逐周查看轮换后的座位"),
@@ -678,6 +704,11 @@ class SeatAssignerUI(QWidget):
         self._hint_timer = QTimer(self)
         self._hint_timer.setSingleShot(True)
         self._hint_timer.timeout.connect(self._restore_hint)
+        # 座位变更动画：按座位号记录起始时间，16ms 刷新一次
+        self._seat_anim: Dict[int, float] = {}
+        self._seat_anim_timer = QTimer(self)
+        self._seat_anim_timer.setInterval(16)
+        self._seat_anim_timer.timeout.connect(self._tick_seat_anim)
         self._setup_ui()
         self._help_shortcut = QShortcut(QKeySequence("F1"), self)
         self._help_shortcut.activated.connect(self.show_shortcuts)
@@ -1020,7 +1051,11 @@ class SeatAssignerUI(QWidget):
         self.table.setShowGrid(False)
         self.table.setCornerButtonEnabled(False)
         self.table.setWordWrap(False)
-        self.table.setItemDelegate(SeatItemDelegate(self._palette_getter, self.table))
+        self.table.setItemDelegate(
+            SeatItemDelegate(
+                self._palette_getter, self._seat_anim_progress, self.table
+            )
+        )
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.setToolTip(
             "右键座位：不安排人员 / 恢复该座位；Ctrl+单击可快速切换（连续点选一组）"
@@ -1221,6 +1256,53 @@ class SeatAssignerUI(QWidget):
         self.week_combo.blockSignals(False)
         self.week_combo.setVisible(False)
 
+    # -------------------------------------------------------------- 座位动画
+    SEAT_ANIM_SECONDS = 0.55
+    SEAT_ANIM_STAGGER = 0.012   # 多个座位同时变化时轻微错峰，避免整屏一起闪
+    SEAT_ANIM_STAGGER_MAX = 0.12
+
+    def flash_seats(self, indices):
+        """让刚变化的座位闪一下；重复调用会重新计时，不会叠加。"""
+        now = time.monotonic()
+        for order, seat in enumerate(indices):
+            delay = min(
+                self.SEAT_ANIM_STAGGER_MAX, order * self.SEAT_ANIM_STAGGER
+            )
+            self._seat_anim[int(seat)] = now + delay
+        if self._seat_anim:
+            if not self._seat_anim_timer.isActive():
+                self._seat_anim_timer.start()
+            self.table.viewport().update()
+
+    def _seat_anim_progress(self, seat: int) -> Optional[float]:
+        started = self._seat_anim.get(seat)
+        if started is None:
+            return None
+        now = time.monotonic()
+        if now < started:  # 错峰队列里还没轮到
+            return None
+        progress = (now - started) / self.SEAT_ANIM_SECONDS
+        if progress >= 1.0:
+            self._seat_anim.pop(seat, None)
+            if not self._seat_anim:  # 最后一帧在绘制里结束时立即停表
+                self._seat_anim_timer.stop()
+            return None
+        return progress
+
+    def _tick_seat_anim(self):
+        now = time.monotonic()
+        for seat, started in list(self._seat_anim.items()):
+            if now - started >= self.SEAT_ANIM_SECONDS:
+                del self._seat_anim[seat]
+        self.table.viewport().update()
+        if not self._seat_anim:
+            self._seat_anim_timer.stop()
+
+    def clear_seat_animations(self):
+        self._seat_anim.clear()
+        self._seat_anim_timer.stop()
+        self.table.viewport().update()
+
     # -------------------------------------------------------------- 座位表
     def build_seat_table(self, rows: int, cols: int):
         """按实际行列重建表头（旧版表头写死 4 组，列数一变就错位）"""
@@ -1257,6 +1339,7 @@ class SeatAssignerUI(QWidget):
         item.setData(ROLE_VIOLATION, violation)
         item.setData(ROLE_GROUP, c // 2)
         item.setData(ROLE_COLORS, list(colors or []))
+        item.setData(ROLE_SEAT, r * max(1, self.table.columnCount()) + c)
         item.setToolTip(text)
         self.table.setItem(r, c, item)
 

@@ -78,6 +78,8 @@ class SeatAssignerLogic:
         self.excluded_students: Set[int] = set()
         self.excluded_seats: Set[int] = set()
         self.current_matrix: Optional[List[List[str]]] = None
+        # 上一次真实渲染的座位内容快照（座位号 -> (文字, 类型)），用于变更动画
+        self._seat_snapshot: Optional[Dict[int, Tuple[str, str]]] = None
         self.current_rows = 0
         self.current_cols = 0
         self.optimization_thread: Optional[OptimizationThread] = None
@@ -168,6 +170,8 @@ class SeatAssignerLogic:
         return names
 
     def _populate_student_list(self):
+        self._seat_snapshot = None
+        self.ui.clear_seat_animations()
         self._editing_gid = None
         self.ui.edit_done_btn.setVisible(False)
         self.ui.set_edit_mode(False)
@@ -656,6 +660,7 @@ class SeatAssignerLogic:
 
     # ================================================================ 网格
     def _on_grid_changed(self):
+        self._seat_snapshot = None  # 座位编号已变，旧快照作废
         rows = self.ui.rows_spinbox.value()
         cols = self.ui.cols_spinbox.value()
         # 座位数量增减：按坐标保留已选座位，缩小时自动丢弃越界项
@@ -699,6 +704,7 @@ class SeatAssignerLogic:
 
     def _update_grid_preview(self):
         """行列变化时立即重画空网格，避免用户点生成后才发现列数不对"""
+        self.ui.clear_seat_animations()
         rows = self.ui.rows_spinbox.value()
         cols = self.ui.cols_spinbox.value()
         # 网格变了，旧的基准解、矩阵与导出一律作废
@@ -1059,23 +1065,36 @@ class SeatAssignerLogic:
     ):
         rows, cols = len(matrix), len(matrix[0])
         self.ui.build_seat_table(rows, cols)
+        state: Dict[int, Tuple[str, str]] = {}
         for r in range(rows):
             for c in range(cols):
                 idx = r * cols + c
                 if idx in self.excluded_seats:
+                    state[idx] = (BLOCKED_SEAT_LABEL, "blocked")
                     self.ui.set_seat_cell(r, c, BLOCKED_SEAT_LABEL, kind="blocked")
                     continue
                 name = matrix[r][c]
                 is_empty = solution[idx] < 0
+                kind = "empty" if is_empty else "student"
+                state[idx] = (name, kind)
                 self.ui.set_seat_cell(
                     r,
                     c,
                     name,
-                    kind="empty" if is_empty else "student",
+                    kind=kind,
                     banned=(not is_empty) and solution[idx] in self._constrained,
                     violation=idx in violating_seats,
                     colors=self._color_map.get(solution[idx], []) if not is_empty else [],
                 )
+        changed = [
+            idx
+            for idx, value in state.items()
+            if self._seat_snapshot is not None
+            and self._seat_snapshot.get(idx) != value
+        ]
+        self._seat_snapshot = state
+        if changed:
+            self.ui.flash_seats(changed)
 
     # ================================================================ 导出
     def save_seats(self):
