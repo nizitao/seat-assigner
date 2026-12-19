@@ -1,0 +1,186 @@
+/* 座位板：结果卡片、图例、座位网格、页脚提示；级联顺序：base → layout → components → board → theme → responsive（拆分自原单文件 style.css） */
+.result-card {
+  padding:24px 25px 0}
+.result-head {
+  align-items:center}
+.result-actions select {
+  width:94px;
+  background:var(--card);
+  font-size:11px}
+.legend {
+  display:flex;
+  align-items:center;
+  gap:18px;
+  border-top:1px solid var(--border);
+  padding:20px 0 15px;
+  margin-top:21px;
+  color:#99aaa0;
+  font-size:10px;
+  flex-wrap:wrap}
+.legend span {
+  white-space:nowrap}
+.legend-dot {
+  display:inline-block;
+  width:8px;
+  height:8px;
+  border-radius:2px;
+  margin-right:5px;
+  background:#c5dccb}
+.legend-dot.empty {
+  background:#fff;
+  border:1px solid #b9cdc0}
+.legend-dot.disabled {
+  background:#d9dedb}
+.legend-dot.conflict {
+  background:#dd8b83}
+.legend-tip {
+  margin-left:auto}
+.board-wrap {
+  background:#f8faf8;
+  border:1px solid #f0f3ef;
+  border-radius:8px;
+  padding:27px 25px;
+  overflow:auto}
+.board {
+  min-width:max-content}
+.podium {
+  height:35px;
+  border-radius:5px;
+  background:#e9f1ea;
+  color:#8aab95;
+  text-align:center;
+  line-height:35px;
+  font-size:11px;
+  letter-spacing:2px;
+  margin:0 5% 27px}
+.podium span:first-child {
+  font-size:10px;
+  margin-right:7px}
+.podium span:last-child {
+  font-size:8px;
+  color:#b8cbbd;
+  letter-spacing:1px;
+  margin-left:6px}
+.seat-grid {
+  display:grid;
+  gap:11px}
+.seat {
+  min-height:67px;
+  text-align:left;
+  border:1px dashed #d6e2d9;
+  border-radius:7px;
+  background:#fff;
+  padding:9px 10px;
+  color:#c4d0c7;
+  cursor:pointer;
+  min-width:70px}
+.seat small {
+  display:block;
+  font-size:9px;
+  margin-bottom:8px;
+  font-weight:400}
+.seat b {
+  display:block;
+  font-size:11px;
+  font-weight:500;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap}
+.seat.filled {
+  border:1px solid #dbe9de;
+  background:#edf5ee;
+  color:#547967}
+.seat.group-1 {
+  background:#f5f2e8;
+  border-color:#eee9d7;
+  color:#8b8267}
+.seat.group-2 {
+  background:#edf3f5;
+  border-color:#dfe9ed;
+  color:#68828a}
+.seat.group-3 {
+  background:#f3eff6;
+  border-color:#e9e2ed;
+  color:#87778e}
+.seat.blocked {
+  background:#e9edea;
+  color:#9ca9a1;
+  border-style:solid}
+.seat.bad {
+  border:2px solid #d77870}
+.seat:hover {
+  outline:2px solid #9fc5aa}
+.result-footer {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  padding:22px 0}
+.result-footer>span:first-child {
+  display:grid;
+  grid-template-columns:27px auto;
+  align-items:center}
+.footer-sparkle {
+  grid-row:span 2;
+  font-size:21px;
+  color:#92b7a0}
+.result-footer b {
+  font-size:11px}
+.result-footer small {
+  font-size:10px;
+  color:#aebbb2;
+  margin-top:5px}
+.footer-note {
+  font-size:10px;
+  color:#bbc8bf}
+.result-badge {
+  background:#f4f5f3;
+  color:#a2afa5}
+.result-badge.success {
+  background:#eaf4ec;
+  color:#659676}
+.result-badge.warning {
+  background:#fff0ed;
+  color:#c76f61}
+.bottom-note {
+  display:flex;
+  gap:13px;
+  margin-top:16px;
+  background:#eff5ef;
+  border:1px solid #e5efe6;
+  border-radius:9px;
+  padding:18px 20px;
+  color:#88a993}
+.bottom-note>span {
+  font-size:20px}
+.bottom-note b {
+  font-size:11px;
+  color:#769883}
+.bottom-note p {
+  font-size:11px;
+  margin-top:5px;
+  color:#9eafa3}
+.page-footer {
+  font-size:10px;
+  color:#bac7be;
+  margin-top:26px}
+.page-footer span {
+  float:right;
+  letter-spacing:1px}
+
+/* —— 冲突明细面板（重建新增） —— */
+.conflict-panel {
+  border-top:1px solid var(--border);
+  margin-top:4px;
+  padding-top:14px;
+  font-size:11px;
+  color:var(--muted);
+}
+.conflict-panel b {
+  color:#c76f61;
+  font-size:11px;
+}
+.conflict-panel ul {
+  margin:8px 0 0;
+  padding-left:18px;
+  line-height:1.9;
+}

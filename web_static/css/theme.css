@@ -1,0 +1,41 @@
+/* 浮层与深色主题：toast、body.dark 覆盖；级联顺序：base → layout → components → board → theme → responsive（拆分自原单文件 style.css） */
+#toast {
+  position:fixed;
+  bottom:25px;
+  left:50%;
+  transform:translate(-50%,20px);
+  background:#294b3d;
+  color:white;
+  padding:11px 18px;
+  border-radius:7px;
+  opacity:0;
+  transition:.2s;
+  pointer-events:none;
+  z-index:5}
+#toast.show {
+  opacity:1;
+  transform:translate(-50%,0)}
+body.dark {
+  --bg:#17221d;
+  --card:#202f27;
+  --text:#e2ebe4;
+  --muted:#94aa9b;
+  --border:#34473b;
+  --soft:#2d4034;
+  --input:#25362c}
+.dark .sidebar {
+  background:#202f27}
+.dark .board-wrap {
+  background:#1a2820;
+  border-color:#304137}
+.dark .seat.vacant {
+  background:#25362c}
+.dark .topbar b {
+  color:#c1d4c6}
+.dark .bottom-note,.dark .side-help {
+  background:#293e31;
+  border-color:#344b3c}
+.dark .podium {
+  background:#30483a}
+.dark .seat.filled {
+  filter:brightness(.8)}
