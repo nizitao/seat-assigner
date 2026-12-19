@@ -105,7 +105,7 @@ pip install streamlit pandas numpy openpyxl
    ```
 2. 使用命令行直接运行：
    ```bash
-   cd /d/d:/project/desk
+   cd <项目目录>
    streamlit run web_app.py
    ```
 

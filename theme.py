@@ -267,7 +267,7 @@ def _check_asset(palette: Dict[str, Any]) -> str:
 class ThemeManager:
     """主题的加载 / 切换 / 持久化"""
 
-    def __init__(self, app, settings_org: str = "Nzt", settings_app: str = "SeatAssigner"):
+    def __init__(self, app, settings_org: str = "SeatAssigner", settings_app: str = "SeatAssigner"):
         self.app = app
         self.settings = QSettings(settings_org, settings_app)
         self.dark = self.settings.value("theme/dark", False, type=bool)

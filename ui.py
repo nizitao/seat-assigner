@@ -1107,7 +1107,7 @@ class SeatAssignerUI(QWidget):
 
         st.addStretch()
 
-        self.watermark_label = QLabel("© 2026 课堂座位智慧分配系统 · Powered by Nzt")
+        self.watermark_label = QLabel("© 2026 课堂座位智慧分配系统")
         self.watermark_label.setObjectName("watermarkLabel")
         st.addWidget(self.watermark_label)
         root.addWidget(status)

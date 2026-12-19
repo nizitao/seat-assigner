@@ -64,8 +64,8 @@ for i in range(0, len(students), chunk_size):
 3. 行号可能因为文件差异而不准确
 
 **文件路径差异**:
-- 本地: `d:/project/desk/web_app.py`
-- 服务器: `/www/wwwroot/online_seat/web_app.py`
+- 本地: `web_app.py`
+- 服务器: `<服务器部署目录>/web_app.py`
 
 ## 解决方案
 

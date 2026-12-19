@@ -26,8 +26,9 @@ MANIFEST
 *.manifest
 *.spec
 
-# IDE
+# IDE / 本地工具
 .idea/
+.workbuddy/
 .vscode/
 *.swp
 *.swo

@@ -5,7 +5,7 @@
 **错误信息**: 
 ```
 UnboundLocalError: cannot access local variable 'i' where it is not associated with a value
-File "d:/project/desk/web_app.py", line 1121
+File "web_app.py", line 1121
 ```
 
 **问题位置**: 
