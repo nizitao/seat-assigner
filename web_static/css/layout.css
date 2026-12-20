@@ -1,0 +1,162 @@
+/* 页面骨架：侧边栏、顶栏、内容栅格、标题区；级联顺序：base → layout → components → board → theme → responsive（拆分自原单文件 style.css） */
+.app {
+  display:flex;
+  min-height:100vh}
+.sidebar {
+  width:214px;
+  background:#fff;
+  border-right:1px solid var(--border);
+  display:flex;
+  flex-direction:column;
+  position:fixed;
+  top:0;
+  bottom:0;
+  padding:30px 16px;
+  z-index:2}
+.brand {
+  display:flex;
+  align-items:center;
+  gap:11px;
+  padding:0 10px 48px}
+.brand-icon {
+  display:grid;
+  place-items:center;
+  width:36px;
+  height:36px;
+  border-radius:11px;
+  color:white;
+  background:#2f6c59;
+  font-size:23px}
+.brand b {
+  font-size:17px;
+  letter-spacing:1px}
+.brand small,.side-footer small {
+  display:block;
+  font-size:9px;
+  color:#a1afa8;
+  letter-spacing:1.5px;
+  margin-top:3px}
+.nav-label {
+  font-size:10px;
+  color:#b4c0ba;
+  letter-spacing:2px;
+  padding:0 12px;
+  margin-bottom:15px}
+.nav {
+  display:flex;
+  align-items:center;
+  gap:13px;
+  text-decoration:none;
+  color:#84958c;
+  padding:13px;
+  border-radius:8px;
+  margin-bottom:5px;
+  font-weight:600}
+.nav span:first-child {
+  font-size:17px}
+.nav.active {
+  color:#326b58;
+  background:#eaf3ee}
+.nav-arrow {
+  margin-left:auto}
+.sidebar-bottom {
+  margin-top:auto}
+.side-help {
+  background:#edf5ef;
+  border-radius:10px;
+  padding:17px 15px;
+  color:#54806b}
+.side-help>span {
+  font-size:22px}
+.side-help b {
+  display:block;
+  line-height:1.6;
+  margin:9px 0}
+.side-help p {
+  font-size:10px;
+  color:#9aae9f;
+  line-height:1.6}
+.side-footer {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  border-top:1px solid var(--border);
+  padding:20px 4px 0;
+  margin-top:22px;
+  font-size:12px}
+.avatar {
+  width:31px;
+  height:31px;
+  display:grid;
+  place-items:center;
+  border-radius:50%;
+  background:#e9eee6;
+  color:#668775}
+.side-footer small {
+  letter-spacing:0}
+main {
+  margin-left:214px;
+  min-width:0;
+  width:calc(100% - 214px)}
+.topbar {
+  height:62px;
+  border-bottom:1px solid var(--border);
+  background:var(--card);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:0 39px;
+  color:#a2afa8;
+  font-size:12px}
+.topbar span {
+  padding:0 10px;
+  color:#d1dad4}
+.topbar b {
+  color:#536b5f;
+  font-weight:500}
+.top-right {
+  display:flex;
+  align-items:center;
+  gap:7px}
+.topbar .status-dot {
+  width:7px;
+  height:7px;
+  background:#70ae8a;
+  border-radius:50%;
+  padding:0}
+.icon-btn {
+  background:none;
+  border:1px solid var(--border);
+  border-radius:8px;
+  width:30px;
+  height:30px;
+  margin-left:14px;
+  color:#688171;
+  cursor:pointer}
+.content {
+  max-width:1570px;
+  margin:auto;
+  padding:37px 39px 25px}
+.heading {
+  display:flex;
+  justify-content:space-between;
+  align-items:end;
+  margin-bottom:26px}
+.eyebrow,.section-kicker {
+  font-size:9px;
+  letter-spacing:1.7px;
+  font-weight:700;
+  color:#96aa9e}
+.eyebrow span {
+  color:#80aa91}
+h1 {
+  font-size:27px;
+  letter-spacing:.5px;
+  margin:9px 0 6px}
+h1 span {
+  font-size:15px;
+  color:#b6d0ba}
+p {
+  margin:0;
+  color:var(--muted);
+  line-height:1.7}

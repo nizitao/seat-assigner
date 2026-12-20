@@ -45,6 +45,29 @@ class WebServerTests(unittest.TestCase):
         cell = load_workbook(BytesIO(response.data)).active['B2']
         self.assertEqual(cell.data_type, 's')
 
+    def test_index_and_assets_are_served(self):
+        index = self.client.get('/')
+        try:
+            self.assertEqual(index.status_code, 200)
+            self.assertIn('座位计划', index.get_data(as_text=True))
+        finally:
+            index.close()
+        for asset in ('/js/main.js', '/js/store.js', '/css/base.css', '/css/board.css'):
+            response = self.client.get(asset)
+            try:
+                self.assertEqual(response.status_code, 200, asset)
+            finally:
+                response.close()
+
+    def test_unknown_api_returns_json_404(self):
+        response = self.client.get('/api/nope')
+        self.assertEqual(response.status_code, 404)
+        self.assertIn('error', response.get_json())
+
+    def test_solve_reports_elapsed_time(self):
+        response = self.client.post('/api/solve', json=self.data)
+        self.assertIsInstance(response.get_json()['elapsedMs'], int)
+
 
 if __name__ == '__main__':
     unittest.main()

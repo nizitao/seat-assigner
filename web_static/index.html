@@ -1,8 +1,264 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>座位计划 · 课堂座位智慧分配</title><link rel="stylesheet" href="/style.css"></head><body>
-<div class="app"><aside class="sidebar"><div class="brand"><span class="brand-icon">▦</span><div><b>座位计划</b><small>SEAT PLANNER</small></div></div><div class="nav-label">工作空间</div><a class="nav active" href="#workspace"><span>▦</span> 排座工作台 <span class="nav-arrow">›</span></a><a class="nav" href="#students"><span>♙</span> 学生名单</a><a class="nav" href="#rules"><span>◇</span> 排座规则</a><div class="sidebar-bottom"><div class="side-help"><span>✦</span><b>让每一次排座<br>都简单一点。</b><p>合理安排座位，让课堂更有序。</p></div><div class="side-footer"><span class="avatar">教</span><div><b>教师工作台</b><small>用心安排每一堂课</small></div></div></div></aside>
-<main id="workspace"><header class="topbar"><div>工作空间 <span>/</span> <b>排座工作台</b></div><div class="top-right"><span class="status-dot"></span> 本地工作台 <button id="theme" class="icon-btn" title="切换深浅色">◐</button></div></header><div class="content"><div class="heading"><div><div class="eyebrow">CLASSROOM PLANNING <span>✳</span></div><h1>排座工作台 <span>✳</span></h1><p>为你的班级，安排一个更好的课堂。</p></div><div class="heading-actions"><button id="reset" class="button secondary">↺ &nbsp;重置</button><button id="generate" class="button primary">✦ &nbsp;生成座位表</button></div></div>
-<div class="stats"><div class="stat"><div class="stat-icon green">♙</div><div><span>学生人数</span><strong id="stat-students">0 <small>人</small></strong></div></div><div class="stat"><div class="stat-icon orange">▦</div><div><span>座位容量</span><strong id="stat-seats">40 <small>个</small></strong></div></div><div class="stat"><div class="stat-icon purple">◇</div><div><span>规则组数</span><strong id="stat-rules">0 <small>组</small></strong></div></div><div class="stat"><div class="stat-icon blue">◷</div><div><span>推演周数</span><strong id="stat-weeks">1 <small>周</small></strong></div></div></div>
-<div class="workspace-grid"><div class="config"><section class="card" id="students"><div class="card-head"><div><div class="section-kicker">01 / STUDENTS</div><h2>学生名单 <span id="student-count" class="pill">0 人</span></h2><p>添加学生，开始安排座位</p></div><label class="text-button upload">⇧ 导入 Excel<input id="file" type="file" accept=".xlsx" hidden></label></div><textarea id="names" placeholder="每行输入一位学生姓名，或导入 Excel 名单"></textarea><div class="hint">每行一人，支持同名学生 <span id="names-count">0 / 200</span></div><button class="sample" id="sample">＋ 使用示例名单</button></section>
-<section class="card"><div class="card-head"><div><div class="section-kicker">02 / CLASSROOM</div><h2>教室设置</h2><p>设置教室布局和排座方式</p></div><span class="section-icon">▦</span></div><div class="field-grid"><label>座位行数 <input type="number" id="rows" min="1" max="20" value="5"></label><label>座位列数 <input type="number" id="cols" min="1" max="20" value="8"></label></div><label class="field">求解算法<select id="algorithm"><option value="TS">禁忌搜索（推荐）</option><option value="CPSAT">CP-SAT 精确判定</option><option value="GA">遗传算法</option><option value="SA">模拟退火</option></select></label><label class="toggle-line"><span><b>每周轮换座位</b><small>同时考虑多周的相邻规则</small></span><input type="checkbox" id="rotation" role="switch"></label><div id="rotation-options" class="field-grid hidden"><label>行向位移 <input id="rowShift" type="number" min="-20" max="20" value="1"><small>正数向后，负数向前</small></label><label>列向位移 <input id="colShift" type="number" min="-20" max="20" value="0"><small>正数向右，负数向左</small></label><label>推演周数 <input id="weeks" type="number" min="1" max="12" value="4"></label></div></section>
-<section class="card" id="rules"><div class="card-head"><div><div class="section-kicker">03 / RULES</div><h2>排座规则 <span class="pill" id="rule-count">0 组</span></h2><p>同组学生之间不能前后或左右相邻</p></div><span class="section-icon">◇</span></div><div id="rules-list" class="rules-list"></div><button id="add-rule" class="outline-button">＋ &nbsp;添加规则组</button><div id="rule-editor" class="hidden"><p class="editor-hint">选择至少 2 位学生，组内两两不相邻</p><div id="student-checks" class="checks"></div><div class="editor-actions"><button id="cancel-rule" class="text-button">取消</button><button id="save-rule" class="button primary small">保存规则</button></div></div></section></div>
-<div class="result-column"><section class="card result-card"><div class="result-head"><div><div class="section-kicker">SEATING CHART</div><h2>座位安排 <span class="result-badge" id="result-badge">等待生成</span></h2><p>直观预览你的班级座位分布</p></div><div class="result-actions"><select id="week-select" aria-label="查看周数" disabled><option>第 1 周</option></select><button id="export" class="button secondary small" disabled>⇩ &nbsp;导出 Excel</button></div></div><div class="legend"><span><i class="legend-dot occupied"></i> 已安排</span><span><i class="legend-dot empty"></i> 空座位</span><span><i class="legend-dot disabled"></i> 禁用座位</span><span><i class="legend-dot conflict"></i> 规则冲突</span><span class="legend-tip">点击座位可禁用 / 启用</span></div><div class="board-wrap"><div class="board"><div class="podium"><span>▰</span> 讲台 <span>TEACHER'S DESK</span></div><div class="seat-grid" id="seat-grid"></div></div></div><div class="result-footer"><span><span class="footer-sparkle">✧</span> <b id="result-message">准备就绪</b><small id="result-detail">添加学生后，点击「生成座位表」</small></span><span class="footer-note">前方为讲台方向 ↑</span></div></section><div class="bottom-note"><span>✳</span><div><b>小提示</b><p>先设置好名单、教室和规则，再生成最适合班级的座位安排。点击座位可设置禁用座位。</p></div></div><div class="page-footer">用心安排，让每个座位都有意义。 <span>SEAT PLANNER · 课堂座位智慧分配</span></div></div></div></div></main></div><div id="toast" role="status"></div><script src="/app.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="课堂座位智慧分配：名单导入、排座规则、多周轮换推演与 Excel 导出">
+  <title>座位计划 · 课堂座位智慧分配</title>
+
+  <!-- 样式按级联顺序加载，勿调换 -->
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/layout.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/board.css">
+  <link rel="stylesheet" href="/css/theme.css">
+  <link rel="stylesheet" href="/css/responsive.css">
+</head>
+<body>
+  <div class="app">
+
+    <!-- ══════════ 侧边栏 ══════════ -->
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-icon">▦</span>
+        <div><b>座位计划</b><small>SEAT PLANNER</small></div>
+      </div>
+
+      <div class="nav-label">工作空间</div>
+      <nav>
+        <a class="nav active" href="#workspace"><span>▦</span> 排座工作台 <span class="nav-arrow">›</span></a>
+        <a class="nav" href="#students"><span>♙</span> 学生名单</a>
+        <a class="nav" href="#classroom"><span>▤</span> 教室设置</a>
+        <a class="nav" href="#rules"><span>◇</span> 排座规则</a>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <div class="side-help">
+          <span>✦</span>
+          <b>让每一次排座<br>都简单一点。</b>
+          <p>合理安排座位，让课堂更有序。</p>
+        </div>
+        <div class="side-footer">
+          <span class="avatar">教</span>
+          <div><b>教师工作台</b><small>用心安排每一堂课</small></div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ══════════ 主区域 ══════════ -->
+    <main id="workspace">
+      <header class="topbar">
+        <div>工作空间 <span>/</span> <b>排座工作台</b></div>
+        <div class="top-right">
+          <span class="status-dot"></span> 本地工作台
+          <button id="theme" class="icon-btn" title="切换深浅色" aria-label="切换深浅色">◐</button>
+        </div>
+      </header>
+
+      <div class="content">
+
+        <!-- 标题与主操作 -->
+        <div class="heading">
+          <div>
+            <div class="eyebrow">CLASSROOM PLANNING <span>✳</span></div>
+            <h1>排座工作台 <span>✳</span></h1>
+            <p>为你的班级，安排一个更好的课堂。</p>
+          </div>
+          <div class="heading-actions">
+            <button id="reset" class="button secondary">↺ &nbsp;重置</button>
+            <button id="generate" class="button primary">✦ &nbsp;生成座位表</button>
+          </div>
+        </div>
+
+        <!-- 统计卡片 -->
+        <div class="stats">
+          <div class="stat">
+            <div class="stat-icon green">♙</div>
+            <div><span>学生人数</span><strong id="stat-students">0 <small>人</small></strong></div>
+          </div>
+          <div class="stat">
+            <div class="stat-icon orange">▦</div>
+            <div><span>座位容量</span><strong id="stat-seats">40 <small>个</small></strong></div>
+          </div>
+          <div class="stat">
+            <div class="stat-icon purple">◇</div>
+            <div><span>规则组数</span><strong id="stat-rules">0 <small>组</small></strong></div>
+          </div>
+          <div class="stat">
+            <div class="stat-icon blue">◷</div>
+            <div><span>推演周数</span><strong id="stat-weeks">1 <small>周</small></strong></div>
+          </div>
+        </div>
+
+        <div class="workspace-grid">
+          <!-- ──────── 左列：配置 ──────── -->
+          <div class="config">
+
+            <!-- 01 学生名单 -->
+            <section class="card" id="students">
+              <div class="card-head">
+                <div>
+                  <div class="section-kicker">01 / STUDENTS</div>
+                  <h2>学生名单 <span id="student-count" class="pill">0 人</span></h2>
+                  <p>添加学生，开始安排座位</p>
+                </div>
+                <label class="text-button upload">⇧ 导入 Excel
+                  <input id="file" type="file" accept=".xlsx" hidden>
+                </label>
+              </div>
+              <textarea id="names" placeholder="每行输入一位学生姓名，或导入 Excel 名单"
+                        aria-label="学生名单，每行一个姓名"></textarea>
+              <div class="hint">
+                <span>每行一人，支持同名学生</span>
+                <span id="names-count">0 / 200</span>
+              </div>
+              <button class="sample" id="sample">＋ 使用示例名单</button>
+            </section>
+
+            <!-- 02 教室设置 -->
+            <section class="card" id="classroom">
+              <div class="card-head">
+                <div>
+                  <div class="section-kicker">02 / CLASSROOM</div>
+                  <h2>教室设置</h2>
+                  <p>设置教室布局和排座方式</p>
+                </div>
+                <span class="section-icon">▦</span>
+              </div>
+
+              <div class="field-grid">
+                <label>座位行数
+                  <input type="number" id="rows" min="1" max="20" value="5">
+                </label>
+                <label>座位列数
+                  <input type="number" id="cols" min="1" max="20" value="8">
+                </label>
+              </div>
+
+              <label class="field">求解算法
+                <select id="algorithm">
+                  <option value="TS">禁忌搜索（推荐）</option>
+                  <option value="CPSAT">CP-SAT 精确判定</option>
+                  <option value="GA">遗传算法</option>
+                  <option value="SA">模拟退火</option>
+                </select>
+              </label>
+
+              <label class="toggle-line">
+                <span><b>每周轮换座位</b><small>同时考虑多周的相邻规则</small></span>
+                <input type="checkbox" id="rotation" role="switch">
+              </label>
+
+              <div id="rotation-options" class="field-grid hidden">
+                <label>行向位移
+                  <input id="rowShift" type="number" min="-20" max="20" value="1">
+                  <small>正数向后，负数向前</small>
+                </label>
+                <label>列向位移
+                  <input id="colShift" type="number" min="-20" max="20" value="0">
+                  <small>正数向右，负数向左</small>
+                </label>
+                <label>推演周数
+                  <input id="weeks" type="number" min="1" max="12" value="4">
+                </label>
+              </div>
+            </section>
+
+            <!-- 03 排座规则 -->
+            <section class="card" id="rules">
+              <div class="card-head">
+                <div>
+                  <div class="section-kicker">03 / RULES</div>
+                  <h2>排座规则 <span class="pill" id="rule-count">0 组</span></h2>
+                  <p>同组学生之间不能前后或左右相邻</p>
+                </div>
+                <span class="section-icon">◇</span>
+              </div>
+
+              <div id="rules-list" class="rules-list"></div>
+              <button id="add-rule" class="outline-button">＋ &nbsp;添加规则组</button>
+
+              <div id="rule-editor" class="hidden">
+                <p class="editor-hint">选择至少 2 位学生，组内两两不相邻</p>
+                <div id="student-checks" class="checks"></div>
+                <div class="editor-actions">
+                  <button id="cancel-rule" class="text-button">取消</button>
+                  <button id="save-rule" class="button primary small">保存规则</button>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <!-- ──────── 右列：结果 ──────── -->
+          <div class="result-column">
+            <section class="card result-card">
+              <div class="result-head">
+                <div>
+                  <div class="section-kicker">SEATING CHART</div>
+                  <h2>座位安排 <span class="result-badge" id="result-badge">等待生成</span></h2>
+                  <p>直观预览你的班级座位分布</p>
+                </div>
+                <div class="result-actions">
+                  <select id="week-select" aria-label="查看周数" disabled>
+                    <option>第 1 周</option>
+                  </select>
+                  <button id="export" class="button secondary small" disabled>⇩ &nbsp;导出 Excel</button>
+                </div>
+              </div>
+
+              <!-- 图例 -->
+              <div class="legend">
+                <span><i class="legend-dot occupied"></i> 已安排</span>
+                <span><i class="legend-dot empty"></i> 空座位</span>
+                <span><i class="legend-dot disabled"></i> 禁用座位</span>
+                <span><i class="legend-dot conflict"></i> 规则冲突</span>
+                <span class="legend-tip">点击座位可禁用 / 启用</span>
+              </div>
+
+              <!-- 座位板 -->
+              <div class="board-wrap">
+                <div class="board">
+                  <div class="podium"><span>▰</span> 讲台 <span>TEACHER'S DESK</span></div>
+                  <div class="seat-grid" id="seat-grid"></div>
+                </div>
+              </div>
+
+              <!-- 冲突明细（生成后展示） -->
+              <div id="conflict-panel" class="conflict-panel hidden">
+                <b>本周冲突明细</b>
+                <ul id="conflict-list"></ul>
+              </div>
+
+              <!-- 状态栏 -->
+              <div class="result-footer">
+                <span>
+                  <span class="footer-sparkle">✧</span>
+                  <b id="result-message">准备就绪</b>
+                  <small id="result-detail">添加学生后，点击「生成座位表」</small>
+                </span>
+                <span class="footer-note" id="solve-note">前方为讲台方向 ↑</span>
+              </div>
+            </section>
+
+            <div class="bottom-note">
+              <span>✳</span>
+              <div>
+                <b>小提示</b>
+                <p>先设置好名单、教室和规则，再生成最适合班级的座位安排。点击座位可设置禁用座位。</p>
+              </div>
+            </div>
+
+            <div class="page-footer">
+              用心安排，让每个座位都有意义。
+              <span>SEAT PLANNER · 课堂座位智慧分配</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div id="toast" role="status"></div>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

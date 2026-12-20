@@ -1,0 +1,50 @@
+/* 响应式断点：平板与手机布局；级联顺序：base → layout → components → board → theme → responsive（拆分自原单文件 style.css） */
+@media(max-width:1100px) {
+  .workspace-grid {
+    grid-template-columns:310px minmax(0,1fr)}
+  .content {
+    padding:30px 25px}
+  .legend-tip {
+    display:none}
+  }
+
+@media(max-width:800px) {
+  .sidebar {
+    position:static;
+    width:auto;
+    padding:14px;
+    display:block}
+  .brand {
+    padding:0}
+  .brand small,.nav-label,.nav,.sidebar-bottom {
+    display:none}
+  .app {
+    display:block}
+  main {
+    margin:0;
+    width:100%}
+  .topbar {
+    padding:0 20px;
+    height:48px}
+  .content {
+    padding:25px 16px}
+  .workspace-grid {
+    grid-template-columns:1fr}
+  .config {
+    grid-template-columns:1fr}
+  .stats {
+    grid-template-columns:1fr 1fr}
+  .heading {
+    align-items:start;
+    gap:15px}
+  .heading-actions {
+    flex-direction:column}
+  .result-head {
+    align-items:start;
+    gap:15px;
+    flex-wrap:wrap}
+  .page-footer span {
+    float:none;
+    display:block;
+    margin-top:8px}
+  }

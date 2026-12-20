@@ -1,0 +1,21 @@
+/* 设计令牌与基础重置：颜色变量、盒模型、页面底色；级联顺序：base → layout → components → board → theme → responsive（拆分自原单文件 style.css） */
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap');
+:root {
+  --bg:#f5f7f4;
+  --card:#fff;
+  --text:#263a33;
+  --muted:#91a099;
+  --border:#e7ece8;
+  --green:#2b6956;
+  --soft:#eff5f1;
+  --input:#fbfcfb}
+* {
+  box-sizing:border-box}
+html {
+  scroll-behavior:smooth}
+body {
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font-family:'DM Sans','Noto Sans SC',sans-serif;
+  font-size:13px}
